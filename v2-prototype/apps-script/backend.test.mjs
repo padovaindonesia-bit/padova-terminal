@@ -36,15 +36,16 @@ const workbook={getId:()=>STAGING_ID,getSheetByName:n=>sheets[n],insertSheet:n=>
 const context={
   SpreadsheetApp:{openById:id=>{assert.equal(id,STAGING_ID);return workbook;},flush(){}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
-  Utilities:{getUuid:()=>crypto.randomUUID(),computeDigest:(_,v)=>[...crypto.createHash('sha256').update(v).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:'sha256'},formatDate:()=> '2026-11-25'},
+  Utilities:{getUuid:()=>crypto.randomUUID(),computeDigest:(_,v)=>[...crypto.createHash('sha256').update(v).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:'sha256'},formatDate:()=> '2026-11-25',base64Encode:bytes=>Buffer.from(bytes).toString('base64')},
   PropertiesService:{getScriptProperties:()=>({getProperty:key=>props.get(key),setProperty:(key,value)=>props.set(key,value)})},
   Session:{getActiveUser:()=>({getEmail:()=> 'padovaindonesia@gmail.com'})},
-  HtmlService:{createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),createTemplateFromFile:name=>({name,ownerMode:false,evaluate(){return {name,ownerMode:this.ownerMode,setTitle(){return this}}}})},
+  HtmlService:{createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),createTemplateFromFile:name=>({name,ownerMode:false,evaluate(){return {name,ownerMode:this.ownerMode,setTitle(){return this}}}}),createHtmlOutput:html=>({getAs(){return {setName(name){this.name=name;return this},getName(){return this.name},getBytes(){return [...Buffer.from(html)]}}}})},
   ContentService:{createTextOutput:s=>({setMimeType(){return {text:s}}}),MimeType:{JSON:'JSON'}},
   console,Logger:{log(){}},Date,JSON,Number,String,Object,Array,Error,Math
 };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Inventory_Staging.gs',import.meta.url),'utf8'),context);
+vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Payments_Staging.gs',import.meta.url),'utf8'),context);
 assert.equal(context.doGet({parameter:{ui:'staff'}}).name,'PADOVA_V2_Staff_Staging');
 assert.equal(context.doGet({parameter:{ui:'owner'}}).name,'PADOVA_V2_Owner_Staging');
 assert.equal(context.doGet({parameter:{ui:'dispatch'}}).name,'PADOVA_V2_Dispatch_Staging');
@@ -52,6 +53,7 @@ assert.equal(context.doGet({parameter:{ui:'dispatch-owner'}}).name,'PADOVA_V2_Di
 assert.equal(context.doGet({parameter:{ui:'dispatch'}}).ownerMode,false);
 assert.equal(context.doGet({parameter:{ui:'dispatch-owner'}}).ownerMode,true);
 assert.equal(context.doGet({parameter:{ui:'sales-orders'}}).name,'PADOVA_V2_Sales_Orders_Staging');
+assert.equal(context.doGet({parameter:{ui:'payments'}}).name,'PADOVA_V2_Payments_Staging');
 assert.equal(context.setupPadovaV2Staging(),'Staging tables ready');
 const token='test-secret-device-token';
 props.set('PADOVA_V2_STAGING_DEVICE_SHA256',crypto.createHash('sha256').update(token).digest('hex'));
@@ -262,3 +264,63 @@ assert.match(context.v2OwnerApi({...soInput,requestId:'so-reduce-dispatched',soI
 assert.equal(sheets['Goods Receipts'].rows.length,receiptCount);
 assert.equal(sheets['Purchasing'].rows.length,purchaseCount);
 console.log('PASS: receipts, purchasing, production, dispatch, SO lifecycle, idempotency, reservations, and no double stock');
+
+// Payments are actual receipts. Allocation updates are administrative only:
+// they cannot create a second cash inflow, invoice, or physical stock movement.
+sheets['Sales Orders'].rows.push(['SO-PAY-ID-1','SO-PAY-001','Confirmed','PAYMENT DEMO','2026-11-25','',0,0,'',1]);
+sheets['Sales Orders'].rows.push(['SO-PAY-ID-2','SO-PAY-002','Confirmed','PAYMENT DEMO','2026-11-25','',0,0,'',1]);
+sheets['SO Lines'].rows.push(['SOL-PAY-1','SO-PAY-ID-1','TEST-PILLOW',6,'pcs','',100000,0,'ACTIVE']);
+sheets['SO Lines'].rows.push(['SOL-PAY-2','SO-PAY-ID-2','TEST-PILLOW',4,'pcs','',100000,0,'ACTIVE']);
+const paymentStart=context.v2OwnerApi({action:'paymentSnapshot'});
+assert.equal(paymentStart.ok,true);
+assert.equal(paymentStart.accounts.length,3);
+assert.equal(paymentStart.payments.length,0);
+assert.equal(context.v2StaffApi({deviceToken:token,action:'paymentSnapshot'}).ok,false);
+const cashBefore=sheets['Cash Book'].rows.length,movesBefore=sheets['Stock Movements'].rows.length;
+const paymentInput={action:'receivePayment',requestId:'pay-001',customer:'PAYMENT DEMO',paymentDate:'2026-11-25',amount:300000,accountId:'DEMO-BANK-A',method:'BANK TRANSFER',reference:'TRF-TEST-001',paymentType:'DP',notes:'Demo deposit',allocations:[{soNo:'SO-PAY-001',amount:200000},{soNo:'SO-PAY-002',amount:100000}],override:false};
+const paid=context.v2OwnerApi(paymentInput);
+assert.equal(paid.ok,true,paid.message);
+assert.equal(paid.receiptNo,'PB-V2-0001');
+assert.equal(paid.payments[0].allocated,300000);
+assert.equal(paid.payments[0].unallocated,0);
+assert.equal(paid.orders.find(o=>o.no==='SO-PAY-001').due,400000);
+assert.equal(sheets['Cash Book'].rows.length,cashBefore+1);
+assert.equal(sheets['Payment Allocations'].rows.length,3);
+assert.equal(context.v2OwnerApi(paymentInput).duplicate,true);
+assert.equal(sheets['Cash Book'].rows.length,cashBefore+1);
+assert.equal(sheets['Payment Allocations'].rows.length,3);
+assert.equal(sheets['Stock Movements'].rows.length,movesBefore);
+assert.match(context.v2OwnerApi({...paymentInput,requestId:'pay-mismatch',customer:'WRONG CUSTOMER'}).message,/Customer mismatch/);
+const paymentUnallocated={action:'receivePayment',requestId:'pay-002',customer:'PAYMENT DEMO',paymentDate:'2026-11-25',amount:100000,accountId:'DEMO-CASH',method:'CASH',reference:'',paymentType:'PARTIAL',notes:'Unallocated cash',allocations:[]};
+const receivedUnallocated=context.v2OwnerApi(paymentUnallocated);
+assert.equal(receivedUnallocated.ok,true,receivedUnallocated.message);
+assert.equal(receivedUnallocated.payments[0].unallocated,100000);
+const cashAfterTwo=sheets['Cash Book'].rows.length;
+const allocationRevision={action:'reallocatePayment',requestId:'pay-realloc-1',paymentId:receivedUnallocated.paymentId,expectedRevision:1,reason:'Assign deposit to SO',allocations:[{soNo:'SO-PAY-001',amount:100000}]};
+const reallocated=context.v2OwnerApi(allocationRevision);
+assert.equal(reallocated.ok,true,reallocated.message);
+assert.equal(reallocated.payments.find(p=>p.id===receivedUnallocated.paymentId).revision,2);
+assert.equal(reallocated.payments.find(p=>p.id===receivedUnallocated.paymentId).unallocated,0);
+assert.equal(sheets['Cash Book'].rows.length,cashAfterTwo,'Allocation changes must not post cash');
+assert.equal(context.v2OwnerApi(allocationRevision).duplicate,true);
+assert.equal(sheets['Payment Allocations'].rows.length,4);
+assert.match(context.v2OwnerApi({...allocationRevision,requestId:'pay-realloc-stale',expectedRevision:1}).message,/changed/);
+const ack=context.v2OwnerApi({action:'paymentAcknowledgementPdf',paymentId:paid.paymentId});
+assert.equal(ack.ok,true,ack.message);
+assert.equal(ack.fileName,'PADOVA-PB-V2-0001.pdf');
+assert.match(Buffer.from(ack.base64,'base64').toString('utf8'),/BUKTI PENERIMAAN PEMBAYARAN/);
+assert.doesNotMatch(Buffer.from(ack.base64,'base64').toString('utf8'),/credit due date/i);
+const voidResult=context.v2OwnerApi({action:'voidPayment',requestId:'pay-void-1',paymentId:receivedUnallocated.paymentId,reason:'Wrong booking'});
+assert.equal(voidResult.ok,true,voidResult.message);
+assert.equal(voidResult.payments.find(p=>p.id===receivedUnallocated.paymentId).status,'VOID');
+assert.equal(sheets['Cash Book'].rows.length,cashAfterTwo+1);
+assert.equal(sheets['Cash Book'].rows.at(-1)[4],'OUT');
+assert.equal(context.v2OwnerApi({action:'voidPayment',requestId:'pay-void-1',paymentId:receivedUnallocated.paymentId,reason:'Wrong booking'}).duplicate,true);
+assert.equal(sheets['Cash Book'].rows.length,cashAfterTwo+1);
+assert.equal(context.v2OwnerApi({action:'paymentAcknowledgementPdf',paymentId:receivedUnallocated.paymentId}).ok,false);
+assert.equal(voidResult.accounts.find(a=>a.id==='DEMO-BANK-A').recordedNet,300000);
+assert.equal(voidResult.accounts.find(a=>a.id==='DEMO-CASH').recordedNet,0);
+assert.equal(sheets['Stock Movements'].rows.length,movesBefore);
+assert.equal(sheets['Goods Receipts'].rows.length,receiptCount);
+assert.equal(sheets['Purchasing'].rows.length,purchaseCount);
+console.log('PASS: payment receipts, multi-SO allocations, unallocated deposits, cash book, reallocations, voids, PDF acknowledgement, and stock isolation');
