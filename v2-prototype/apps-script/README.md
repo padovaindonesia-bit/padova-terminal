@@ -1,13 +1,45 @@
-# PADOVA V2 — Apps Script inventory staging
+# PADOVA V2 — Apps Script staging
 
-**Status:** isolated Apps Script `/dev` preview only. Staff goods receipts,
-owner purchase matching/edits, and a finished-goods daily production/correction
-cycle have been verified against the real sandbox with fictional items. No live
-stock is connected.
+**Status:** isolated Apps Script `/dev` test previews only. Inventory, owner
+purchasing, SO/dispatch, customer payments, invoices, operating expenses/Cash
+Book, and supplier payments/A/P are under iterative sandbox testing. No live
+PADOVA Terminal data is connected.
 
 This folder is for a **new, standalone Apps Script project**, linked only to the
 [PADOVA V2 Inventory Sandbox](https://docs.google.com/spreadsheets/d/1nVvEU51gktNpt8T4XDaokqw33O-yVgbyEWx4D62OBuI).
 Never paste it over the existing live Inventory or Attendance Apps Script.
+
+## Supplier Payments & Accounts Payable staging
+
+Owner preview: [Supplier Payments & A/P](https://script.google.com/macros/s/AKfycbyTWVuYJgq21gOayZup1SIpSYxr4n7w7NWTdg2mAhQ/dev?ui=supplier-payments&v=1)
+
+- `PADOVA_V2_Supplier_AP_Staging.gs` is the backend. The owner screen is
+  `PADOVA_V2_Supplier_AP_Owner_Staging.html`.
+- Four sandbox tabs: `Supplier Payments`, `Supplier Payment Allocations`,
+  `Supplier Payment Events`, `Supplier Invoice Terms`. No invoice is re-entered:
+  Accounts Payable is grouped by **supplier + supplier invoice number** from
+  the existing owner-entered Purchasing lines.
+- Invoices with blank or unreliable purchase amounts are flagged **AMOUNT
+  MISSING** and excluded from known outstanding totals; no false zero-payable.
+- Due dates are optional, owner-only, and entered explicitly rather than
+  assumed from supplier credit terms. Six-month terms are supported.
+- One supplier payment can partially settle one or several invoices of the
+  same supplier. Unallocated amounts are tracked separately as supplier
+  advances. Owner exceptions require a reason.
+- One payment posts exactly one `SUPPLIER_PAYMENT` Cash Book OUT. Correcting
+  allocations or due dates never moves cash. A bookkeeping void posts an
+  offsetting `SUPPLIER_PAYMENT_VOID` IN and leaves audit history intact; it is
+  **not** a real bank refund.
+- Purchase edits are blocked when they would strand existing supplier payment
+  allocations or lower an invoice below recorded payments. Correct/reverse the
+  payment first, then edit the purchasing record.
+- The V2 owner server checks signed-in identity. Staff APIs do not expose
+  invoice costs, supplier payments, credit dates, or A/P figures.
+
+The staging browser test created and then reversed a **fictional** Rp50,000
+supplier payment and restored a fictional six-month due date to blank. The
+test records remain in the sandbox audit trail, but the resulting A/P and Cash
+Book net changes were reversed.
 
 ## What's implemented
 
@@ -44,8 +76,9 @@ Never paste it over the existing live Inventory or Attendance Apps Script.
 - Small-screen quantity controls, item lookup by code, explicit success and
   failure states, one-time device-token entry, and safe same-ID retries when a
   response is interrupted. Both item and input form clear after a confirmed save.
-- `v2OwnerApi` permits exactly `snapshot` and `savePurchase`, checked against
-  the owner's signed-in Google account server-side. It cannot post stock moves.
+- `v2OwnerApi` permits an explicit owner-only list of purchasing, SO, payment,
+  invoice, expense, transfer, and A/P actions. Every call checks the signed-in
+  Google account server-side. It cannot post staff stock movements.
 - `PADOVA_V2_Owner_Staging.html` keeps the prior two-column owner design:
   supplier, invoice, item, quantity, cost, receipt matching, unmatched receipts,
   and editable purchasing history. Receipt selections synchronize the invoice
@@ -63,8 +96,9 @@ Never paste it over the existing live Inventory or Attendance Apps Script.
 ## What isn't done yet
 
 - This is not attached to the original browser-only demo or live Terminal.
-- Raw-material daily consumption and its correction still need a real
-  browser-to-Sheet staging test; local regression tests pass.
+- Raw-material daily consumption/correction and finished-goods production/
+  correction have passed browser-to-Sheet staging tests with fictional items.
+  Real-device/tablet acceptance testing remains outstanding.
 - Camera QR scanner integration and persistent offline queue remain to be done.
 - Transaction quotas, schema migrations, and recovery procedures need
   end-to-end tests on the staging Google Sheet and tablet.
