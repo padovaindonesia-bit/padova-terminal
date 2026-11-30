@@ -426,6 +426,7 @@ assert.equal(correctedCategories.byCategory.find(c=>c.code==='UTILITIES').total,
 assert.equal(correctedCategories.byCategory.find(c=>c.code==='OTHER').total,0);
 assert.equal(sheets['Cash Book'].rows.length,beforeExpenseCash+1);
 assert.equal(context.v2OwnerApi({action:'reclassifyExpense',requestId:'expense-cat-001',expenseId,expectedRevision:1,splits:[{category:'UTILITIES',amount:150000}],reason:'Fix fictional test classification',period:'2026-11'}).duplicate,true);
+assert.equal(context.v2OwnerApi({action:'reclassifyExpense',requestId:'expense-cat-001',expenseId,expectedRevision:1,splits:[{category:'OTHER',amount:150000}],reason:'Fix fictional test classification',period:'2026-11'}).ok,false);
 assert.equal(context.v2OwnerApi({action:'reclassifyExpense',requestId:'expense-cat-old',expenseId,expectedRevision:1,splits:[{category:'UTILITIES',amount:150000}],reason:'Stale',period:'2026-11'}).ok,false);
 const transferInput={action:'transferAccounts',requestId:'transfer-test-001',transferDate:'2026-11-25',fromAccount:'DEMO-BANK-A',toAccount:'DEMO-CASH',amount:90000,description:'Demo internal cash top-up',reference:'DEMO-TRANSFER-1',period:'2026-11'};
 const beforeTransferCash=sheets['Cash Book'].rows.length;
@@ -447,6 +448,7 @@ assert.equal(sheets['Cash Book'].rows.length,beforeTransferCash+4);
 assert.equal(voidTransfer.operatingExpenses,150000);
 assert.equal(voidTransfer.netMovement,beforeTransferSummary.netMovement);
 assert.equal(context.v2OwnerApi({action:'voidTransfer',requestId:'transfer-void-001',transferId:'TRF-transfer-test-001',reason:'Fictional bookkeeping reversal',period:'2026-11'}).duplicate,true);
+assert.equal(context.v2OwnerApi(transferInput).transfers.find(t=>t.id==='TRF-transfer-test-001').status,'VOID','Late original retry cannot reactivate voided transfer');
 const voidExpense=context.v2OwnerApi({action:'voidExpense',requestId:'expense-void-001',expenseId,reason:'Fictional bookkeeping reversal',period:'2026-11'});
 assert.equal(voidExpense.ok,true,voidExpense.message);
 assert.equal(voidExpense.operatingExpenses,0);
