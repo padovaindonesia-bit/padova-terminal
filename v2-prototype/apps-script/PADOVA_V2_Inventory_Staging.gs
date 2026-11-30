@@ -51,6 +51,7 @@ function v2InitializeStaging_() {
   v2InitPaymentTabs_(ss);
   v2InitInvoiceTabs_(ss);
   v2InitFinanceTabs_(ss);
+  v2InitSupplierTabs_(ss);
   return 'Staging tables ready';
 }
 
@@ -96,6 +97,11 @@ function doGet(e) {
     v2AuthorizeOwner_();
     return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Finance_Owner_Staging')
       .setTitle('PADOVA V2 — Expenses & Cash Book Staging');
+  }
+  if(e&&e.parameter&&e.parameter.ui==='supplier-payments'){
+    v2AuthorizeOwner_();
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Supplier_AP_Owner_Staging')
+      .setTitle('PADOVA V2 — Supplier Payments & A/P Staging');
   }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
     if(e.parameter.ui==='dispatch-owner')v2AuthorizeOwner_();
@@ -581,6 +587,11 @@ function v2OwnerApi(body){
     if(body.action==='voidExpense')return v2FinanceVoidExpense_(body);
     if(body.action==='transferAccounts')return v2FinanceTransfer_(body);
     if(body.action==='voidTransfer')return v2FinanceVoidTransfer_(body);
+    if(body.action==='supplierSnapshot')return Object.assign({ok:true},v2SupplierSnapshot_(v2Open_()));
+    if(body.action==='paySupplier')return v2SupplierPay_(body);
+    if(body.action==='reallocateSupplierPayment')return v2SupplierReallocate_(body);
+    if(body.action==='voidSupplierPayment')return v2SupplierVoid_(body);
+    if(body.action==='setSupplierDue')return v2SupplierDue_(body);
     throw Error('Unsupported owner action');
   }catch(err){return {ok:false,message:String(err&&err.message||err)}}
 }
@@ -692,6 +703,9 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
   if(state.purchases.some(p=>p.id!==id&&v2Ref_(p.invoice)===v2Ref_(invoice)&&v2Ref_(p.supplier)===v2Ref_(supplier)&&v2Code_(p.itemCode)===v2Code_(item.code))){
     throw Error('Purchase line already recorded. Edit that entry instead.');
   }
+  // The payable belongs to the invoice; editing a paid invoice must never
+  // strand allocations or reduce the obligation below its allocated payments.
+  v2SupplierValidatePurchaseEdit_(ss,existing,supplier,invoice,amount);
   const candidates=state.receipts.filter(r=>v2Code_(r.itemCode)===v2Code_(item.code)&&
     (manual?selectedIds.includes(r.id):v2Ref_(r.supplierDoc)===v2Ref_(invoice)));
   if(manual&&candidates.length!==selectedIds.length)throw Error('Selected receipt does not belong to the chosen item');
