@@ -252,6 +252,11 @@ const cancelled=context.v2OwnerApi({...soInput,requestId:'so-cancel',soId:create
 assert.equal(cancelled.ok,true,cancelled.message);
 assert.equal(context.v2StaffApi({action:'dispatchLookup',soNo:'SO-V2-004',deviceToken:token}).items[0].reserved,7);
 assert.equal(sheets['Stock Movements'].rows.length,stockCountBeforeSO);
+const activeConfirmed=context.v2OwnerApi({action:'dispatchSnapshot'}).availability.find(a=>a.itemCode==='TEST-PILLOW').reserved;
+const otherLine=sheets['SO Lines'].rows.find(r=>r[1]==='SO-TEST-002');
+otherLine[8]='REMOVED';
+assert.equal(context.v2OwnerApi({action:'dispatchSnapshot'}).availability.find(a=>a.itemCode==='TEST-PILLOW').reserved,activeConfirmed-4);
+otherLine[8]='ACTIVE';
 assert.match(context.v2OwnerApi({...soInput,requestId:'so-cancel-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Cancelled'}).message,/Cannot cancel/);
 assert.match(context.v2OwnerApi({...soInput,requestId:'so-reduce-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:2,price:10000,adjustment:0}]}).message,/already dispatched/);
 assert.equal(sheets['Goods Receipts'].rows.length,receiptCount);
