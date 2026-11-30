@@ -48,6 +48,7 @@ vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Inventory_Staging.gs',impor
 vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Payments_Staging.gs',import.meta.url),'utf8'),context);
 vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Invoices_Staging.gs',import.meta.url),'utf8'),context);
 vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Finance_Staging.gs',import.meta.url),'utf8'),context);
+vm.runInContext(fs.readFileSync(new URL('./PADOVA_V2_Supplier_AP_Staging.gs',import.meta.url),'utf8'),context);
 assert.equal(context.doGet({parameter:{ui:'staff'}}).name,'PADOVA_V2_Staff_Staging');
 assert.equal(context.doGet({parameter:{ui:'owner'}}).name,'PADOVA_V2_Owner_Staging');
 assert.equal(context.doGet({parameter:{ui:'dispatch'}}).name,'PADOVA_V2_Dispatch_Staging');
@@ -58,6 +59,7 @@ assert.equal(context.doGet({parameter:{ui:'sales-orders'}}).name,'PADOVA_V2_Sale
 assert.equal(context.doGet({parameter:{ui:'payments'}}).name,'PADOVA_V2_Receive_Payment_Staging');
 assert.equal(context.doGet({parameter:{ui:'invoices'}}).name,'PADOVA_V2_Invoice_Owner_Staging');
 assert.equal(context.doGet({parameter:{ui:'finance'}}).name,'PADOVA_V2_Finance_Owner_Staging');
+assert.equal(context.doGet({parameter:{ui:'supplier-payments'}}).name,'PADOVA_V2_Supplier_AP_Owner_Staging');
 assert.equal(context.setupPadovaV2Staging(),'Staging tables ready');
 const token='test-secret-device-token';
 props.set('PADOVA_V2_STAGING_DEVICE_SHA256',crypto.createHash('sha256').update(token).digest('hex'));
@@ -459,3 +461,90 @@ assert.equal(context.v2OwnerApi({action:'voidExpense',requestId:'expense-void-ot
 assert.equal(context.v2StaffApi({action:'financeSnapshot',deviceToken:token}).ok,false);
 assert.equal(sheets['Stock Movements'].rows.length,financeStockBefore);
 console.log('PASS: owner expenses, split/reclassification, exactly-once Cash Book, balanced transfers, reversible errors, monthly categories, and staff privacy');
+
+// Supplier A/P is derived from owner Purchasing rows, not from goods receipts
+// or a second administrative supplier invoice entry.
+const apStockBefore=sheets['Stock Movements'].rows.length,apCashBefore=sheets['Cash Book'].rows.length;
+let ap=context.v2OwnerApi({action:'supplierSnapshot'});
+assert.equal(ap.ok,true,ap.message);
+const bill=ap.bills.find(b=>b.supplier==='SUP'&&b.invoice==='MANUALLY-CORRECTED');
+assert.ok(bill);assert.equal(bill.total,6600000);assert.equal(bill.status,'UNPAID');
+assert.equal(ap.knownOutstanding>=bill.total,true);
+const termsReq={action:'setSupplierDue',requestId:'supplier-due-1',key:bill.key,dueDate:'2027-05-25',note:'Six-month fictional credit',reason:'Supplier agreed long credit',expectedRevision:0};
+ap=context.v2OwnerApi(termsReq);assert.equal(ap.ok,true,ap.message);
+assert.equal(ap.bills.find(b=>b.key===bill.key).dueDate,'2027-05-25');
+assert.equal(context.v2OwnerApi(termsReq).duplicate,true);
+assert.equal(context.v2OwnerApi({...termsReq,requestId:'supplier-due-old',dueDate:'2027-06-25'}).ok,false);
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore);
+const legacyBill=ap.bills.find(b=>b.invoice==='LEGACY-INV');assert.ok(legacyBill);
+const supplierPay={action:'paySupplier',requestId:'supplier-pay-1',paymentDate:'2026-11-25',supplier:'SUP',amount:300000,accountId:'DEMO-BANK-A',method:'BANK TRANSFER',reference:'FICTIONAL-SUP-PAY',notes:'Demo',allocations:[{key:bill.key,amount:250000}]};
+ap=context.v2OwnerApi(supplierPay);assert.equal(ap.ok,true,ap.message);
+assert.equal(ap.payments[0].no,'SP-V2-0001');assert.equal(ap.payments[0].unallocated,50000);
+assert.equal(ap.bills.find(b=>b.key===bill.key).outstanding,6350000);
+assert.equal(ap.unallocatedAdvances,50000);
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore+1);
+assert.equal(sheets['Cash Book'].rows.at(-1)[6],'SUPPLIER_PAYMENT');
+assert.equal(context.v2OwnerApi(supplierPay).duplicate,true);
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore+1);
+assert.equal(context.v2OwnerApi({...supplierPay,amount:400000}).ok,false);
+assert.equal(context.v2OwnerApi({...supplierPay,requestId:'supplier-overpay',amount:9900000,allocations:[{key:bill.key,amount:9900000}]}).ok,false);
+// A second partial payment may pay more of the same invoice without double-counting.
+const second=context.v2OwnerApi({...supplierPay,requestId:'supplier-pay-2',amount:100000,allocations:[{key:bill.key,amount:100000}]});
+assert.equal(second.ok,true,second.message);
+assert.equal(second.bills.find(b=>b.key===bill.key).paid,350000);
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore+2);
+// Editing the purchased invoice number after recording payment is rejected,
+// protecting existing allocations; the payable amount cannot fall below paid.
+const unsafeEdit=context.v2OwnerApi({...purchaseInput,requestId:'supplier-danger-edit',purchaseId:pending.purchaseId,invoice:'NEW-INVOICE',stockQty:20,manualOverride:true,receiptIds:[receiptId]});
+assert.equal(unsafeEdit.ok,false);
+assert.match(unsafeEdit.message,/has payments/);
+const unsafeAmount=context.v2OwnerApi({...purchaseInput,requestId:'supplier-danger-total',purchaseId:pending.purchaseId,invoice:'MANUALLY-CORRECTED',stockQty:20,supplierQty:2,unitCost:1,manualOverride:true,receiptIds:[receiptId]});
+assert.equal(unsafeAmount.ok,false);
+const realloc={action:'reallocateSupplierPayment',requestId:'supplier-realloc-1',paymentId:ap.payments[0].id,expectedRevision:1,reason:'Fix demo allocation',allocations:[{key:bill.key,amount:200000}]};
+const revised=context.v2OwnerApi(realloc);assert.equal(revised.ok,true,revised.message);
+assert.equal(revised.payments.find(p=>p.id===ap.payments[0].id).unallocated,100000);
+assert.equal(revised.bills.find(b=>b.key===bill.key).paid,300000);
+assert.equal(context.v2OwnerApi(realloc).duplicate,true);
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore+2,'Reallocation is not a second payout');
+assert.equal(context.v2OwnerApi({...realloc,requestId:'supplier-realloc-stale'}).ok,false);
+const voidAp=context.v2OwnerApi({action:'voidSupplierPayment',requestId:'supplier-void-1',paymentId:ap.payments[0].id,reason:'Reverse fictional supplier payment'});
+assert.equal(voidAp.ok,true,voidAp.message);
+assert.equal(voidAp.bills.find(b=>b.key===bill.key).paid,100000);
+assert.equal(voidAp.unallocatedAdvances,0);
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore+3);
+assert.equal(sheets['Cash Book'].rows.at(-1)[6],'SUPPLIER_PAYMENT_VOID');
+assert.equal(context.v2OwnerApi({action:'voidSupplierPayment',requestId:'supplier-void-1',paymentId:ap.payments[0].id,reason:'Reverse fictional supplier payment'}).duplicate,true);
+assert.equal(context.v2OwnerApi(supplierPay).payments.find(p=>p.id===ap.payments[0].id).status,'VOID','Old retry cannot resurrect a void payment');
+assert.equal(sheets['Cash Book'].rows.length,apCashBefore+3);
+// Several item lines under one supplier invoice form ONE payable; a single
+// outgoing payment can be allocated across two different supplier invoices.
+sheets['Item Master'].rows.push(['SUP-ITEM2','Other purchased material','Raw Material','pcs',0,'YES']);
+const morePurchase={action:'savePurchase',requestId:'supplier-multi-line',supplier:'SUP',invoice:'MANUALLY-CORRECTED',itemCode:'SUP-ITEM2',stockQty:1,supplierQty:1,unitCost:40000,invoiceDate:'2026-11-25'};
+assert.equal(context.v2OwnerApi(morePurchase).ok,true);
+const nextInvoice={...morePurchase,requestId:'supplier-new-invoice',invoice:'SECOND-SUP-INV',unitCost:120000};
+assert.equal(context.v2OwnerApi(nextInvoice).ok,true);
+let combined=context.v2OwnerApi({action:'supplierSnapshot'});
+const original=combined.bills.find(b=>b.key===bill.key),secondBill=combined.bills.find(b=>b.invoice==='SECOND-SUP-INV');
+assert.equal(original.lineCount,2);assert.equal(original.total,6640000);assert.equal(secondBill.total,120000);
+const combinedPay={...supplierPay,requestId:'supplier-multi-pay',amount:90000,allocations:[{key:bill.key,amount:40000},{key:secondBill.key,amount:50000}]};
+combined=context.v2OwnerApi(combinedPay);assert.equal(combined.ok,true,combined.message);
+assert.equal(combined.payments[0].allocations.length,2);
+assert.equal(combined.bills.find(b=>b.key===secondBill.key).outstanding,70000);
+assert.equal(context.v2OwnerApi(combinedPay).duplicate,true);
+assert.equal(context.v2OwnerApi({action:'voidSupplierPayment',requestId:'supplier-multi-void',paymentId:combined.payments[0].id,reason:'Reverse fictional multi-invoice payment'}).ok,true);
+const missing={...morePurchase,requestId:'supplier-unknown-amount',invoice:'AMOUNT-UNKNOWN',unitCost:'',amountOverride:''};
+assert.equal(context.v2OwnerApi(missing).ok,true);
+const unknownBill=context.v2OwnerApi({action:'supplierSnapshot'}).bills.find(b=>b.invoice==='AMOUNT-UNKNOWN');
+assert.equal(unknownBill.status,'AMOUNT MISSING');assert.equal(unknownBill.outstanding,null);
+assert.equal(context.v2OwnerApi({...supplierPay,requestId:'supplier-unknown-pay',amount:10000,allocations:[{key:unknownBill.key,amount:10000}]}).ok,false);
+assert.equal(context.v2StaffApi({action:'supplierSnapshot',deviceToken:token}).ok,false);
+const realSession=context.Session.getActiveUser;
+context.Session.getActiveUser=()=>({getEmail:()=> 'staff@example.com'});
+assert.equal(context.v2OwnerApi({action:'supplierSnapshot'}).ok,false);
+assert.throws(()=>context.doGet({parameter:{ui:'supplier-payments'}}),/Only the Padova owner/);
+context.Session.getActiveUser=realSession;
+assert.equal(sheets['Stock Movements'].rows.length,apStockBefore,'Supplier payments never touch inventory');
+const supplierUi=fs.readFileSync(new URL('./PADOVA_V2_Supplier_AP_Owner_Staging.html',import.meta.url),'utf8');
+assert.ok(supplierUi.includes('Supplier Payments & A/P'));
+new vm.Script(supplierUi.match(/<script>([\s\S]*?)<\/script>/)[1]);
+console.log('PASS: purchase-derived supplier A/P, six-month due dates, partial and multi-payment safeguards, reallocation, void, idempotency, staff privacy, and supplier UI syntax');
