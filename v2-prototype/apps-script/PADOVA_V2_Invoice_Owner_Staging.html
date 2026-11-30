@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PADOVA V2 — Invoices</title>
+<style>
+  :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f0f5f7;color:#254653}*{box-sizing:border-box}body{margin:0}
+  header{background:#173d51;color:white;padding:19px}.top{max-width:1140px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  h1{font-size:23px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:0}.sub{font-size:12px;color:#c5dce6}
+  .badge{font-size:11px;font-weight:850;white-space:nowrap;padding:7px 10px;background:#ffe2a4;color:#77520a;border-radius:20px}
+  main{max-width:1140px;margin:16px auto;padding:0 13px}.grid{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(315px,.94fr);gap:16px;align-items:start}
+  .card{background:white;padding:19px;border-radius:14px;margin-bottom:15px;box-shadow:0 4px 18px #143c500d}
+  .note{border-left:4px solid #1c8165;background:#eaf7f1;border-radius:9px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.55}
+  .warn{border-left-color:#c19b44;background:#fff3d9}
+  label{display:block;color:#536f7b;font-size:12px;font-weight:800;margin:12px 0 5px}
+  input,select,textarea{display:block;width:100%;min-height:43px;padding:9px;border:1px solid #bfd1d7;background:white;color:#213f4b;border-radius:9px;font:inherit;font-size:16px}
+  input:disabled,select:disabled{background:#f0f4f5;color:#788c96}input:focus,select:focus{border-color:#238269;outline:2px solid #26866b20}
+  button{min-height:41px;background:white;color:#2f5766;border:1px solid #c0d1d6;border-radius:9px;padding:9px 12px;font-weight:800;font-size:12px;cursor:pointer}
+  button.primary{color:white;background:#1b795e;border-color:#1b795e}button:disabled{opacity:.52;cursor:wait}
+  .buttons{display:flex;gap:8px;margin-top:13px}.buttons button{flex:1}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  .hidden{display:none!important}.check{display:flex;gap:9px;align-items:flex-start;margin-top:15px;color:#56717a;font-size:12px;line-height:1.45}.check input{width:18px;height:18px;min-height:18px;accent-color:#1b795e;margin:0;flex:none}
+  .detail{border:1px solid #e1e9ec;background:#f7fafb;padding:13px;border-radius:10px;margin-top:13px}.muted{color:#718790;font-size:12px;line-height:1.5}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px}.big{font-size:22px;font-weight:850;color:#1d6f56}
+  .status{margin-top:14px;padding:11px 12px;border-radius:9px;background:#e5f5ed;color:#176344;font-size:13px;line-height:1.4;white-space:pre-wrap}
+  .status.bad{background:#ffe7e5;color:#9a302a}.status.warn{background:#fff1d1;color:#80600f}
+  .invoice{padding:13px 0;border-bottom:1px solid #e4ecee}.invoice:last-child{border-bottom:0}
+  .invoice strong{font-size:14px}.invoice small{display:block;margin-top:5px;color:#708691;font-size:12px;line-height:1.5}
+  .invoice button{margin-top:8px;min-height:34px;font-size:11px;padding:6px 11px}
+  .pill{display:inline-block;background:#dff4e9;color:#23674d;border-radius:12px;padding:4px 7px;font-size:10px;font-weight:850}
+  .pill.review{background:#ffebc5;color:#8c5b0b}.queue{padding:9px 0;border-bottom:1px solid #e4ecee;font-size:12px}.queue:last-child{border-bottom:0}
+  .queue b{color:#2c5260}.queue small{display:block;color:#788e98;margin-top:3px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}.card{padding:16px}}@media(max-width:480px){.two{grid-template-columns:1fr}.buttons{flex-direction:column}}
+</style>
+</head>
+<body>
+<header><div class="top"><div><h1>PADOVA V2 · Invoices</h1><div class="sub">Owner only · one final invoice for each SO · TEST sandbox</div></div><span class="badge">TEST ONLY</span></div></header>
+<main>
+  <div class="note">When the final quantity physically leaves PADOVA, V2 attempts to issue one invoice automatically. The invoice captures the agreed SO and payment history at that moment. <b>Receiving money, issuing an invoice, and recognizing revenue remain separate events.</b></div>
+  <div class="grid">
+    <section>
+      <div class="card">
+        <h2>Issue Invoice / Owner Exception</h2>
+        <p class="muted">Most completed orders will already be invoiced automatically. Use this form to recover a missed issuance or exceptionally invoice earlier. An issued invoice number cannot be reused or changed.</p>
+        <label for="soSelect">Sales Order</label><select id="soSelect"><option value="">Choose a confirmed SO</option></select>
+        <div id="orderDetail" class="detail hidden"></div>
+        <div class="two">
+          <div><label for="invoiceNo">Invoice number (operational)</label><input id="invoiceNo" autocomplete="off" placeholder="INV-V2-0001"></div>
+          <div><label for="issueDate">Invoice issue date</label><input id="issueDate" type="date"></div>
+        </div>
+        <label class="check"><input id="early" type="checkbox">Owner override: issue before all items have been dispatched</label>
+        <label for="reason">Owner reason (required for early issue or custom invoice number)</label>
+        <input id="reason" placeholder="Explain this exception or custom number">
+        <div class="buttons"><button id="save" class="primary">ISSUE INVOICE ONCE</button><button id="reset">RESET FORM</button></div>
+        <div id="status" class="status hidden" role="status"></div>
+        <div id="pending" class="note warn hidden" style="margin-top:13px">Save confirmation uncertain. The invoice may already have been issued. Retry with the same request ID.<div class="buttons"><button id="retry">RETRY SAME ACTION</button><button id="discard">DISCARD AFTER RECONCILING</button></div></div>
+      </div>
+      <div class="card">
+        <h2>Delivery → Invoice Check</h2>
+        <p class="muted">Only confirmed orders without an invoice appear here. “Ready” means final dispatch has been recorded; it does not create a second stock movement.</p>
+        <div id="queue"></div>
+      </div>
+    </section>
+    <aside class="card">
+      <div class="row"><h2>Issued Invoices</h2><button id="refresh">REFRESH</button></div>
+      <input id="search" placeholder="Search invoice, SO or customer">
+      <p class="muted">The document itself is frozen. The payment balance below is live and can change as further receipts are allocated.</p>
+      <div id="history"></div>
+    </aside>
+  </div>
+  <div class="note warn"><b>Testing limitation:</b> VAT/tax treatment, the official invoice layout, and revenue recognition rules are not configured yet. Generated PDFs carry a TEST ONLY notice and must not be issued as commercial tax invoices.</div>
+</main>
+<script>
+(()=>{
+  'use strict';
+  const $=id=>document.getElementById(id),KEY='padova-v2-invoice-pending-v1';
+  const money=n=>'Rp'+(Number(n)||0).toLocaleString('id-ID',{maximumFractionDigits:0});
+  const escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const state={orders:[],invoices:[],suggestedInvoiceNo:''};
+  let busy=false,pending=null;
+  try{pending=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch{pending=null}
+  const rpc=body=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body));
+  function say(message,type='ok'){$('status').textContent=message;$('status').className='status'+(type==='ok'?'':' '+type)}
+  function day(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+  function option(value,label){const o=document.createElement('option');o.value=value;o.textContent=label;return o}
+  function chosen(){return state.orders.find(o=>o.soId===$('soSelect').value)}
+  function formReset(){$('soSelect').value='';$('invoiceNo').value=state.suggestedInvoiceNo;$('issueDate').value=day();$('reason').value='';$('early').checked=false;$('orderDetail').classList.add('hidden');lockUI()}
+  function displaySelection(){
+    const o=chosen(),root=$('orderDetail');
+    if(!o){root.classList.add('hidden');return}
+    root.classList.remove('hidden');
+    root.innerHTML='<div class="row"><b>'+escapeText(o.soNo)+'</b><b>'+money(o.total)+'</b></div><div class="muted">'+escapeText(o.customer)+' · Dispatched '+o.shipped+'/'+o.ordered+' units · Remaining '+o.remaining+'</div><div class="row" style="margin-top:8px"><span class="pill '+(o.full?'':'review')+'">'+(o.full?'FINAL DISPATCH COMPLETE':'PARTIALLY / NOT DISPATCHED')+'</span></div>';
+  }
+  function drawQueue(){
+    const root=$('queue');root.replaceChildren();const list=state.orders.filter(o=>o.status==='CONFIRMED'&&!o.invoiceIssued);
+    list.forEach(o=>{const el=document.createElement('div');el.className='queue';el.innerHTML='<div class="row"><b>'+escapeText(o.soNo)+'</b><span class="pill '+(o.full?'':'review')+'">'+(o.full?'READY TO ISSUE':'IN PRODUCTION / DELIVERY')+'</span></div><small>'+escapeText(o.customer)+' · '+o.shipped+'/'+o.ordered+' units delivered from PADOVA · '+money(o.total)+'</small>';root.appendChild(el)});
+    if(!list.length)root.textContent='No uninvoiced confirmed SOs.';
+  }
+  function drawHistory(){
+    const root=$('history'),q=$('search').value.trim().toUpperCase();root.replaceChildren();
+    const list=state.invoices.filter(i=>(i.invoiceNo+' '+i.soNo+' '+i.customer).toUpperCase().includes(q)).slice(0,60);
+    list.forEach(i=>{const el=document.createElement('div');el.className='invoice';
+      el.innerHTML='<div class="row"><strong>'+escapeText(i.invoiceNo)+'</strong><span class="pill '+(i.requiresReview?'review':'')+'">'+(i.requiresReview?'REVIEW NEEDED':'ISSUED')+'</span></div><small>'+escapeText(i.soNo)+' · '+escapeText(i.customer)+' · '+escapeText(i.issueDate)+'</small><small>Billed '+money(i.grandTotal)+' · Paid at issue '+money(i.paidAtIssue)+'</small><div class="row" style="margin-top:5px"><small>Paid now '+money(i.paidNow)+'</small><b>Outstanding '+money(i.dueNow)+'</b></div>'+(i.requiresReview?'<small style="color:#9b5e13">'+escapeText(i.reviewReason)+'</small>':'');
+      const pdf=document.createElement('button');pdf.textContent='DOWNLOAD INVOICE PDF';pdf.disabled=busy||!!pending;pdf.onclick=()=>downloadPdf(i.id);el.appendChild(pdf);root.appendChild(el)});
+    if(!list.length)root.textContent='No issued invoices yet.';
+  }
+  function draw(){
+    Object.assign(state,{orders:state.orders||[],invoices:state.invoices||[]});
+    const previous=$('soSelect').value;$('soSelect').replaceChildren(option('','Choose a confirmed SO'));
+    state.orders.filter(o=>o.status==='CONFIRMED'&&!o.invoiceIssued).forEach(o=>$('soSelect').appendChild(option(o.soId,o.soNo+' · '+o.customer+(o.full?' · READY':' · EARLY'))));
+    $('soSelect').value=state.orders.some(o=>o.soId===previous&&!o.invoiceIssued)?previous:'';
+    drawQueue();drawHistory();displaySelection();lockUI();
+  }
+  function lockUI(){
+    const blocked=busy||!!pending;
+    document.querySelectorAll('input,select,button').forEach(el=>{if(!['retry','discard'].includes(el.id))el.disabled=blocked});
+    $('retry').disabled=busy;$('discard').disabled=busy;$('pending').classList.toggle('hidden',!pending);
+    document.querySelectorAll('#history .invoice button').forEach(el=>el.disabled=blocked);
+  }
+  async function refresh(){
+    try{busy=true;lockUI();const result=await rpc({action:'invoiceSnapshot'});if(!result?.ok)throw Error(result?.message||'Invoice data unavailable');
+      Object.assign(state,result);draw();if(!pending)formReset();say('Invoice list is up to date.');
+    }catch(err){say(err.message||String(err),'bad')}finally{busy=false;lockUI()}
+  }
+  function payload(){
+    const order=chosen();if(!order)throw Error('Choose a confirmed Sales Order');
+    if(order.invoiceIssued)throw Error('Invoice already exists for this SO');
+    if(!order.full&&!$('early').checked)throw Error('The final dispatch is not complete. Tick owner override and provide a reason to issue early.');
+    const reason=$('reason').value.trim();
+    if((!order.full||$('invoiceNo').value.trim()!==state.suggestedInvoiceNo)&&!reason)throw Error('Enter an owner reason for an early issue or custom invoice number.');
+    return {action:'issueInvoice',requestId:crypto.randomUUID(),soId:order.soId,invoiceNo:$('invoiceNo').value.trim(),issueDate:$('issueDate').value,earlyOverride:$('early').checked,overrideReason:reason};
+  }
+  async function sendPending(){
+    if(!pending)return;
+    try{busy=true;lockUI();const result=await rpc(pending);if(!result?.ok)throw Error(result?.message||'Issue failed');
+      pending=null;sessionStorage.removeItem(KEY);Object.assign(state,result);draw();formReset();
+      say('Invoice '+result.invoiceNo+(result.duplicate?' already existed.':' issued successfully.')+' No cash, inventory or revenue entry was created.');
+    }catch(err){say('Issue confirmation uncertain: '+(err.message||String(err))+'. Review history or retry with the same ID.','warn')}
+    finally{busy=false;lockUI()}
+  }
+  async function downloadPdf(id){
+    try{busy=true;lockUI();say('Generating frozen invoice PDF…');const result=await rpc({action:'invoicePdf',invoiceId:id});if(!result?.ok)throw Error(result?.message||'PDF unavailable');
+      const raw=atob(result.base64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+      const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=result.fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);
+      say('PDF ready: '+result.fileName+'. TEST ONLY — do not send to real customers.');
+    }catch(err){say(err.message||String(err),'bad')}finally{busy=false;lockUI()}
+  }
+  $('soSelect').addEventListener('change',displaySelection);$('search').addEventListener('input',drawHistory);
+  $('refresh').onclick=refresh;$('reset').onclick=()=>{formReset();say('Ready for another SO.')};
+  $('save').onclick=()=>{try{if(pending)throw Error('Resolve the previous pending action first.');pending=payload();sessionStorage.setItem(KEY,JSON.stringify(pending));lockUI();sendPending()}catch(err){say(err.message||String(err),'bad')}};
+  $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm('Check invoice history before discarding this request. Continue?'))return;pending=null;sessionStorage.removeItem(KEY);lockUI();say('Pending action discarded. Reconcile the invoice list before entering another request.','warn')};
+  if(pending)say('An invoice may have been issued. Retry with the same request ID before entering another.','warn');
+  lockUI();refresh();
+})();
+</script>
+</body>
+</html>
