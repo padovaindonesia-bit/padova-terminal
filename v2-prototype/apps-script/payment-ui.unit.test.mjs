@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 
-const html=fs.readFileSync(new URL('./PADOVA_V2_Payments_Staging.html',import.meta.url),'utf8');
+const html=fs.readFileSync(new URL('./PADOVA_V2_Receive_Payment_Staging.html',import.meta.url),'utf8');
 const controller=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(controller,'Payment controller exists');
 new vm.Script(controller);
