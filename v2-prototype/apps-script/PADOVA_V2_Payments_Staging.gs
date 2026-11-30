@@ -40,7 +40,14 @@ function v2PaySOAvailable_(ss,excludePayId){
   const orders=v2SOSnapshot_(ss).orders;
   const booked=new Map();
   v2PayActive_(ss).filter(p=>p.id!==excludePayId).forEach(p=>p.allocations.forEach(a=>booked.set(a.soId,(booked.get(a.soId)||0)+a.amount)));
-  return orders.map(o=>({id:o.id,no:o.no,customer:o.customer,status:o.status,total:o.grandTotal,paid:booked.get(o.id)||0,due:o.grandTotal-(booked.get(o.id)||0)}));
+  return orders.map(o=>{
+    // Once billed, use the frozen invoice amount as the financial reference,
+    // even if the operational SO is later amended for review.
+    const issued=v2InvoiceForSO_(ss,o.id);
+    const frozen=issued?JSON.parse(String(issued[9]||'{}')):null;
+    const total=frozen?Number(frozen.grandTotal)||0:o.grandTotal;
+    return {id:o.id,no:o.no,customer:frozen?.customer||o.customer,status:o.status,total,paid:booked.get(o.id)||0,due:total-(booked.get(o.id)||0)};
+  });
 }
 function v2PayResolved_(ss,customer,allocations,amount,excludePayId,override,reason){
   if(!Array.isArray(allocations)||allocations.length>25)throw Error('Maximum 25 Sales Order allocations per payment');
