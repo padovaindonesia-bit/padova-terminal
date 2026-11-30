@@ -79,14 +79,23 @@ function v2FinanceReclassify_(body){return v2Lock_(ss=>{
   const rows=v2FinanceExpenseRows_(ss),index=rows.findIndex(r=>String(r[0])===id),row=rows[index];
   if(!row||v2Ref_(row[10])!=='ACTIVE')throw Error('Active expense not found');
   const events=v2Rows_(v2Sheet_(ss,'Expense Events'),9),already=events.find(r=>String(r[1])===req);
-  if(already){if(String(already[3])!==id||String(already[4])!=='RECLASSIFY')throw Error('Category request ID conflict');return Object.assign({ok:true,duplicate:true},v2FinanceSnapshot_(ss,body.period))}
-  const priorRevision=Number(row[11])||1,expected=Number(body.expectedRevision);
+  const priorRevision=Number(row[11])||1,expected=Number(body.expectedRevision),plan=v2FinancePlan_(ss,body.splits,Number(row[6]));
+  if(already){
+    const saved=JSON.parse(String(already[6]||'{}'));
+    if(String(already[3])!==id||String(already[4])!=='RECLASSIFY'||String(already[7])!==reason||Number(saved.revision)!==expected+1||JSON.stringify(saved.plan)!==JSON.stringify(plan))throw Error('Category request ID conflict');
+    // The audit event is written before changing the active revision. A retry
+    // can finish an interrupted edit without creating more cash or events.
+    if(priorRevision===expected){
+      v2FinanceEnsureSplits_(ss,id,saved.revision,plan);
+      sh.getRange(index+2,12).setValue(saved.revision);sh.getRange(index+2,13).setValue(JSON.stringify(plan));
+    }
+    return Object.assign({ok:true,duplicate:true},v2FinanceSnapshot_(ss,body.period));
+  }
   if(expected!==priorRevision)throw Error('Expense categories have changed. Refresh first');
-  const plan=v2FinancePlan_(ss,body.splits,Number(row[6])),old=v2FinanceSplits_(ss,id,priorRevision);
-  const newRevision=priorRevision+1;
+  const old=v2FinanceSplits_(ss,id,priorRevision),newRevision=priorRevision+1;
   v2FinanceEnsureSplits_(ss,id,newRevision,plan);
+  v2FinanceEvent_(ss,req,id,'RECLASSIFY',{revision:priorRevision,plan:old},{revision:newRevision,plan},reason);
   sh.getRange(index+2,12).setValue(newRevision);sh.getRange(index+2,13).setValue(JSON.stringify(plan));
-  v2FinanceEvent_(ss,req,id,'RECLASSIFY',old,plan,reason);
   return Object.assign({ok:true,duplicate:false},v2FinanceSnapshot_(ss,body.period));
 })}
 function v2FinanceVoidExpense_(body){return v2Lock_(ss=>{
@@ -109,6 +118,8 @@ function v2FinanceTransfer_(body){return v2Lock_(ss=>{
   const hash=v2Hash_(JSON.stringify({date,from,to,amount,description,reference})),sh=v2Sheet_(ss,'Transfers'),rows=v2FinanceTransferRows_(ss),index=rows.findIndex(r=>String(r[1])===req),existing=rows[index];
   if(existing&&String(existing[9])!==hash)throw Error('Transfer request ID reused with different data');
   const id=existing?String(existing[0]):'TRF-'+req;
+  // An old offline retry must never reactivate a transfer already reversed.
+  if(existing&&v2Ref_(existing[8])==='VOID')return Object.assign({ok:true,duplicate:true},v2FinanceSnapshot_(ss,body.period));
   if(!existing)sh.appendRow([id,req,date,from,to,amount,description,reference,'POSTING',hash,new Date(),V2_OWNER_EMAIL,'','']);
   v2PayCash_(ss,req+'-OUT',date,from,'OUT',amount,'TRANSFER_OUT',id,to,reference,description);
   v2PayCash_(ss,req+'-IN',date,to,'IN',amount,'TRANSFER_IN',id,from,reference,description);
