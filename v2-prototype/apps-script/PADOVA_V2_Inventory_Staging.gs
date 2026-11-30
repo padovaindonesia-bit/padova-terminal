@@ -48,6 +48,7 @@ function v2InitializeStaging_() {
       if(!actual[i])sheet.getRange(1,i+1).setValue(label);
     });
   });
+  v2InitPaymentTabs_(ss);
   return 'Staging tables ready';
 }
 
@@ -78,6 +79,11 @@ function doGet(e) {
     v2AuthorizeOwner_();
     return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Sales_Orders_Staging')
       .setTitle('PADOVA V2 — Sales Orders Staging');
+  }
+  if(e&&e.parameter&&e.parameter.ui==='payments'){
+    v2AuthorizeOwner_();
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Payments_Staging')
+      .setTitle('PADOVA V2 — Receive Payment Staging');
   }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
     if(e.parameter.ui==='dispatch-owner')v2AuthorizeOwner_();
@@ -547,6 +553,11 @@ function v2OwnerApi(body){
     if(body.action==='dispatchCorrect')return Object.assign({ok:true},v2CorrectDispatch_(body));
     if(body.action==='soSnapshot')return Object.assign({ok:true},v2SOSnapshot_(v2Open_()));
     if(body.action==='saveSO')return v2SaveSO_(body);
+    if(body.action==='paymentSnapshot')return Object.assign({ok:true},v2PaymentSnapshot_(v2Open_()));
+    if(body.action==='receivePayment')return v2ReceivePayment_(body);
+    if(body.action==='reallocatePayment')return v2ReallocatePayment_(body);
+    if(body.action==='voidPayment')return v2VoidPayment_(body);
+    if(body.action==='paymentAcknowledgementPdf')return v2PaymentAcknowledgementPdf_(body);
     throw Error('Unsupported owner action');
   }catch(err){return {ok:false,message:String(err&&err.message||err)}}
 }
