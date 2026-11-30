@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PADOVA V2 — Receive Payment</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f1f6f7;color:#21404d}*{box-sizing:border-box}body{margin:0}
+    header{background:#173d51;color:white;padding:17px 20px}.header{max-width:1140px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:14px}
+    h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:0}.sub{color:#c4dde6;font-size:12px}
+    .badge{border-radius:16px;padding:7px 10px;background:#fee3a1;color:#785507;font-size:11px;font-weight:850;white-space:nowrap}
+    main{max-width:1140px;margin:15px auto;padding:0 14px}.banner{padding:12px 14px;background:#fff4d9;border-left:4px solid #c6a149;border-radius:9px;margin-bottom:14px;font-size:13px;line-height:1.5}
+    .grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(290px,.8fr);gap:15px;align-items:start}
+    .card{background:white;border-radius:14px;padding:19px;box-shadow:0 5px 21px #163d500f;margin-bottom:15px}
+    label{display:block;margin:11px 0 5px;font-size:12px;font-weight:800;color:#4b6876}
+    input,select,textarea{font:inherit;font-size:16px;min-height:42px;border:1px solid #bfd0d6;border-radius:8px;padding:9px;width:100%;background:#fff;color:#1a3946}
+    input:focus,select:focus,textarea:focus{outline:2px solid #1a795d30;border-color:#26866b}
+    input:disabled,select:disabled,textarea:disabled{background:#f2f5f5;color:#718590}
+    button{min-height:40px;border:1px solid #bed0d6;border-radius:9px;background:#fff;font-size:13px;font-weight:800;color:#305260;padding:9px 12px;cursor:pointer}
+    button.primary{color:#fff;background:#1c795c;border-color:#1c795c}button.light{background:#ecf7f2}button.danger{border-color:#dba5a0;color:#a43a31}button:disabled{opacity:.53;cursor:wait}
+    .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.action{display:flex;gap:8px;margin-top:13px}.action button{flex:1}
+    .section{border-top:1px solid #e0e9ec;margin-top:17px;padding-top:15px}.row{display:flex;gap:9px;align-items:center;justify-content:space-between}
+    .allocation{border:1px solid #e0eaed;background:#f7fafb;border-radius:10px;margin:9px 0;padding:11px}.allocation .cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(100px,1fr);gap:9px}
+    .hint{font-size:12px;color:#708590;line-height:1.5;margin:5px 0}.summary{background:#eff8f4;border-radius:10px;padding:14px;margin-top:12px}
+    .sumrow{display:flex;justify-content:space-between;gap:12px;margin:6px 0;font-size:13px}.sumrow.total{font-size:18px;font-weight:850;color:#176749;border-top:1px solid #d3e5dc;padding-top:8px;margin-top:8px}
+    .status{margin-top:12px;background:#e3f5eb;color:#156043;padding:11px 13px;border-radius:9px;font-size:13px;white-space:pre-wrap;line-height:1.4}
+    .status.bad{background:#ffe9e8;color:#932d29}.status.warn{background:#fff3d7;color:#755409}.hidden{display:none!important}
+    .pending{background:#fff3d7;padding:12px;border-radius:9px;font-size:13px;margin-top:12px}
+    .pay{border-bottom:1px solid #e0eaed;padding:12px 0}.pay:last-child{border-bottom:0}.pay strong{font-size:13px}.pay small{display:block;margin-top:4px;font-size:12px;color:#6d8390;line-height:1.4}
+    .pay .buttons{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.pay .buttons button{font-size:11px;min-height:33px;padding:6px 8px}
+    .tag{display:inline-block;border-radius:12px;background:#dcf4e7;color:#1b674a;font-size:10px;font-weight:850;padding:3px 7px}.tag.void{background:#ffe3e0;color:#a0382e}
+    .account{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #e9eff1;gap:10px;font-size:13px}
+    .voidbox{background:#fff1ee;border:1px solid #e4b5af;border-radius:10px;padding:13px;margin-top:12px}
+    .toggle{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#516e78;margin:11px 0}.toggle input{width:18px;min-height:18px;height:18px;flex:none;margin:0;accent-color:#1c795c}
+    @media(max-width:860px){.grid{grid-template-columns:1fr}.card{padding:16px}}
+    @media(max-width:480px){.two{grid-template-columns:1fr}.allocation .cols{grid-template-columns:1fr}.action{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <header><div class="header"><div><h1>PADOVA V2 · Receive Payment</h1><div class="sub">Owner only · one entry for payment, SO allocations and Cash Book</div></div><span class="badge">TEST ONLY</span></div></header>
+  <main>
+    <div class="banner">Only record money actually received. Payments may be DP, partial or full, even before the final invoice is issued. Saving a payment updates its SO allocations and Cash Book, but <b>does not create an invoice or recognize sales revenue.</b></div>
+    <div class="grid">
+      <section class="card">
+        <h2 id="heading">Receive New Payment</h2>
+        <div id="editHint" class="banner hidden">Editing SO allocations for an existing payment. The original money received, date, and account stay unchanged. No new Cash Book entry will be created.</div>
+        <div class="two">
+          <div><label for="customer">Received from</label><input id="customer" autocomplete="off" placeholder="Customer name"></div>
+          <div><label for="amount">Amount received (Rp)</label><input id="amount" type="number" min="1" step="1" inputmode="numeric" placeholder="0"></div>
+          <div><label for="paymentDate">Date received</label><input id="paymentDate" type="date"></div>
+          <div><label for="account">Received into account</label><select id="account"><option value="">Choose account / cash</option></select></div>
+          <div><label for="method">Payment method</label><select id="method"><option value="">Choose method</option><option value="BANK TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="OTHER">Other</option></select></div>
+          <div><label for="paymentType">Payment description</label><select id="paymentType"><option value="DP">DP</option><option value="PARTIAL">Partial payment</option><option value="FULL">Full payment</option><option value="OTHER">Other</option></select></div>
+        </div>
+        <label for="reference">Bank transfer / transaction reference (optional)</label><input id="reference" autocomplete="off" placeholder="As shown in bank transaction">
+        <div class="section"><div class="row"><h2>Allocate to Sales Orders</h2><button id="addAllocation" class="light">+ ADD SO</button></div>
+          <p class="hint">Optional. Leave empty when the payment is an advance not yet assigned to an SO. One receipt can be divided across several SO numbers.</p>
+          <div id="allocations"></div>
+          <label class="toggle"><input id="override" type="checkbox">Owner override: allow different customer name or allocation beyond SO balance</label>
+          <div id="overrideWrap" class="hidden"><label for="overrideReason">Reason for owner override</label><input id="overrideReason" placeholder="Required for exceptional allocation"></div>
+        </div>
+        <div class="section">
+          <label id="notesLabel" for="notes">Management note (optional)</label><textarea id="notes" rows="2" placeholder="Optional payment note"></textarea>
+          <div id="correctionReasonWrap" class="hidden"><label for="correctionReason">Reason for changing allocations</label><input id="correctionReason" placeholder="Required for audit history"></div>
+        </div>
+        <div class="summary"><div class="sumrow"><span>Payment received</span><strong id="receivedTotal">Rp0</strong></div><div class="sumrow"><span>Allocated to SO</span><strong id="allocatedTotal">Rp0</strong></div><div class="sumrow total"><span>Unallocated</span><span id="remainingTotal">Rp0</span></div></div>
+        <div class="action"><button id="save" class="primary">SAVE PAYMENT</button><button id="new">NEW / CANCEL EDIT</button></div>
+        <div id="statusMessage" class="status hidden" role="status"></div>
+        <div id="pending" class="pending hidden"><b>Save confirmation uncertain.</b> Retry with the same request ID so cash is never recorded twice.<div class="action"><button id="retry">RETRY SAME ACTION</button><button id="discard">DISCARD PENDING</button></div></div>
+      </section>
+      <aside>
+        <div class="card"><h2>Payment History</h2><p class="hint">Acknowledge payments as PDFs for customers. Correct allocations without touching cash. Void only a mistaken bookkeeping entry; this does not send money back to the customer.</p>
+          <input id="search" placeholder="Search receipt, customer or SO"><button id="refresh" style="margin-top:8px">REFRESH</button><div id="history"></div>
+          <div id="voidBox" class="voidbox hidden"><b id="voidTitle">Void payment record</b><p class="hint">Bookkeeping correction only, not a physical refund. Use when the original payment was recorded incorrectly.</p><label for="voidReason">Reason</label><input id="voidReason" placeholder="Explain the mistake"><div class="action"><button id="confirmVoid" class="danger">VOID ENTRY</button><button id="cancelVoid">CANCEL</button></div></div>
+        </div>
+        <div class="card"><h2>Recorded Cash / Bank Activity</h2><p class="hint">Net customer payments less bookkeeping voids in this V2 test ledger. These are not actual bank balances because opening balances and other cash flows are not loaded.</p><div id="accounts"></div></div>
+      </aside>
+    </div>
+  </main>
+  <script>
+  (()=>{
+    'use strict';
+    const $=id=>document.getElementById(id),KEY='padova-v2-payment-pending-v1';
+    const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const rupiah=n=>'Rp'+(Number(n)||0).toLocaleString('id-ID',{maximumFractionDigits:0});
+    let state={accounts:[],orders:[],payments:[]},allocations=[],editPaymentId='',revision=0,voidId='',busy=false,pending=null;
+    try{pending=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch{pending=null}
+    function rpc(body){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body))}
+    function message(text,kind='ok'){$('statusMessage').textContent=text;$('statusMessage').className='status'+(kind==='ok'?'':' '+kind)}
+    function itemOption(value,title){const opt=document.createElement('option');opt.value=value;opt.textContent=title;return opt}
+    function sum(){const received=Number($('amount').value)||0,allocated=allocations.reduce((n,a)=>n+(Number(a.amount)||0),0);$('receivedTotal').textContent=rupiah(received);$('allocatedTotal').textContent=rupiah(allocated);$('remainingTotal').textContent=rupiah(received-allocated)}
+    function orderBalance(no){const o=state.orders.find(o=>o.no===no),own=state.payments.find(p=>p.id===editPaymentId)?.allocations.find(a=>a.soNo===no)?.amount||0;return o?o.due+own:0}
+    function drawAllocations(){const root=$('allocations');root.replaceChildren();allocations.forEach((a,i)=>{const card=document.createElement('div');card.className='allocation';card.innerHTML=`<div class="row"><b style="font-size:13px">SO ${i+1}</b><button data-remove="${i}" type="button">REMOVE</button></div><div class="cols"><div><label>Sales Order</label><select data-field="soNo" data-index="${i}"><option value="">Choose SO number</option>${state.orders.filter(o=>o.status!=='CANCELLED'||o.no===a.soNo).map(o=>`<option value="${esc(o.no)}" ${o.no===a.soNo?'selected':''}>${esc(o.no)} · ${esc(o.customer)} · due ${rupiah(o.due)}</option>`).join('')}</select></div><div><label>Amount applied (Rp)</label><input type="number" min="1" step="1" inputmode="numeric" data-field="amount" data-index="${i}" value="${esc(a.amount)}"></div></div><div class="hint">${a.soNo?'Available for allocation (before this edit): '+rupiah(orderBalance(a.soNo)):'Choose a Sales Order'}</div>`;root.appendChild(card)});sum();lockUI()}
+    function drawAccounts(){const select=$('account');select.replaceChildren(itemOption('','Choose account / cash'));state.accounts.forEach(a=>select.appendChild(itemOption(a.id,a.name+' · '+a.type)));
+      const root=$('accounts');root.replaceChildren();state.accounts.forEach(a=>{const el=document.createElement('div');el.className='account';const label=document.createElement('span');label.textContent=a.name;const qty=document.createElement('strong');qty.textContent=rupiah(a.recordedNet);el.append(label,qty);root.appendChild(el)})}
+    function drawHistory(){const q=$('search').value.trim().toUpperCase(),root=$('history');root.replaceChildren();const list=state.payments.filter(p=>(p.receiptNo+' '+p.customer+' '+p.allocations.map(a=>a.soNo).join(' ')).toUpperCase().includes(q)).slice(0,40);
+      list.forEach(p=>{const el=document.createElement('div');el.className='pay';const top=document.createElement('div');top.innerHTML=`<strong>${esc(p.receiptNo)} · ${rupiah(p.amount)}</strong> <span class="tag ${p.status==='VOID'?'void':''}">${esc(p.status)}</span><small>${esc(p.customer)} · ${esc(p.date)} · ${esc(p.accountId)}<br>Allocated ${rupiah(p.allocated)} · Remaining ${rupiah(p.unallocated)}</small>`;
+        const buttons=document.createElement('div');buttons.className='buttons';const pdf=document.createElement('button');pdf.textContent='BUKTI PDF';pdf.disabled=busy||!!pending||p.status!=='ACTIVE';pdf.onclick=()=>pdfAck(p.id);
+        const fix=document.createElement('button');fix.textContent='EDIT ALOKASI';fix.disabled=busy||!!pending||p.status!=='ACTIVE';fix.onclick=()=>editAllocation(p.id);
+        const cancel=document.createElement('button');cancel.textContent='VOID';cancel.className='danger';cancel.disabled=busy||!!pending||p.status!=='ACTIVE';cancel.onclick=()=>{voidId=p.id;$('voidTitle').textContent='Void '+p.receiptNo+'?';$('voidReason').value='';$('voidBox').classList.remove('hidden')};
+        buttons.append(pdf,fix,cancel);el.append(top,buttons);root.appendChild(el)});if(!list.length)root.textContent='No payments recorded yet.'}
+    function lockUI(){const blocked=busy||!!pending;document.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=blocked);for(const el of document.querySelectorAll('button'))if(!['retry','discard'].includes(el.id))el.disabled=blocked;for(const id of ['customer','amount','paymentDate','account','method','paymentType','reference','notes'])$(id).disabled=blocked||!!editPaymentId;
+      for(const id of ['retry','discard'])$(id).disabled=busy;$('pending').classList.toggle('hidden',!pending);
+      // Re-enable history actions on initial load; disabled voided entries stay disabled.
+      document.querySelectorAll('#history .pay').forEach((el,i)=>{const p=state.payments.filter(p=>(p.receiptNo+' '+p.customer+' '+p.allocations.map(a=>a.soNo).join(' ')).toUpperCase().includes($('search').value.trim().toUpperCase())).slice(0,40)[i];if(p)el.querySelectorAll('button').forEach(b=>b.disabled=blocked||p.status!=='ACTIVE')});
+    }
+    function fresh(){editPaymentId='';revision=0;voidId='';for(const id of ['customer','amount','reference','notes','correctionReason','overrideReason','voidReason'])$(id).value='';$('account').value='';$('method').value='';$('paymentType').value='DP';const now=new Date();$('paymentDate').value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');$('override').checked=false;$('overrideWrap').classList.add('hidden');$('correctionReasonWrap').classList.add('hidden');$('editHint').classList.add('hidden');$('voidBox').classList.add('hidden');$('heading').textContent='Receive New Payment';$('save').textContent='SAVE PAYMENT';allocations=[];drawAllocations();lockUI()}
+    function editAllocation(id){if(pending)return;const p=state.payments.find(x=>x.id===id);if(!p||p.status!=='ACTIVE')return;editPaymentId=p.id;revision=p.revision;$('customer').value=p.customer;$('amount').value=p.amount;$('paymentDate').value=p.date;$('account').value=p.accountId;$('method').value=p.method;$('paymentType').value=p.type;$('reference').value=p.reference;$('notes').value=p.notes;$('correctionReason').value='';allocations=p.allocations.map(a=>({soNo:a.soNo,amount:a.amount}));$('heading').textContent='Correct Allocation · '+p.receiptNo;$('save').textContent='SAVE ALLOCATION CORRECTION';$('editHint').classList.remove('hidden');$('correctionReasonWrap').classList.remove('hidden');drawAllocations();lockUI();window.scrollTo({top:0,behavior:'smooth'})}
+    async function refresh(){try{busy=true;lockUI();const r=await rpc({action:'paymentSnapshot'});if(!r?.ok)throw Error(r?.message||'Cannot load payment data');state=r;drawAccounts();drawHistory();if(!editPaymentId&&!pending)fresh();message('Payment data loaded. Ready to record received funds.')}catch(e){message(e.message||String(e),'bad')}finally{busy=false;lockUI()}}
+    function currentAllocations(){return allocations.filter(a=>a.soNo||a.amount).map(a=>({soNo:a.soNo,amount:Number(a.amount)}))}
+    function payload(){const list=currentAllocations();if(list.some(a=>!a.soNo||!Number.isSafeInteger(a.amount)||a.amount<=0))throw Error('Each selected SO needs a positive whole-Rupiah amount.');if(new Set(list.map(a=>a.soNo)).size!==list.length)throw Error('Only one allocation line per SO.');
+      const amount=Number($('amount').value);if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Enter the money actually received.');if(list.reduce((n,a)=>n+a.amount,0)>amount)throw Error('Allocations exceed the payment received.');
+      const common={requestId:crypto.randomUUID(),allocations:list,override:$('override').checked,overrideReason:$('overrideReason').value.trim()};
+      if(editPaymentId){const reason=$('correctionReason').value.trim();if(!reason)throw Error('Explain why SO allocations are being corrected.');return {...common,action:'reallocatePayment',paymentId:editPaymentId,expectedRevision:revision,reason}}
+      if(!$('customer').value.trim()||!$('account').value||!$('method').value)throw Error('Customer, receiving account, and method are required.');
+      return {...common,action:'receivePayment',customer:$('customer').value.trim(),paymentDate:$('paymentDate').value,amount,accountId:$('account').value,method:$('method').value,paymentType:$('paymentType').value,reference:$('reference').value.trim(),notes:$('notes').value.trim()};
+    }
+    async function sendPending(){if(!pending)return;try{busy=true;lockUI();const r=await rpc(pending);if(!r?.ok)throw Error(r?.message||'Save failed');const label=pending.action==='receivePayment'?'Payment received as '+r.receiptNo:pending.action==='reallocatePayment'?'SO allocations corrected':'Payment entry voided';pending=null;sessionStorage.removeItem(KEY);state=r;drawAccounts();drawHistory();fresh();message(label+'. Cash Book '+(label.startsWith('SO allocations')?'unchanged.':'updated once.')+(r.duplicate?' Existing request recognized.':''))}catch(e){message('Save result uncertain: '+(e.message||String(e))+'. Retry with the same ID to avoid duplicate cash.','warn')}finally{busy=false;lockUI();drawHistory()}}
+    async function pdfAck(id){try{busy=true;lockUI();message('Generating customer acknowledgement PDF…');const r=await rpc({action:'paymentAcknowledgementPdf',paymentId:id});if(!r?.ok)throw Error(r?.message||'PDF generation failed');const raw=atob(r.base64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=r.fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);message('PDF prepared: '+r.fileName+'. Save and share it with the customer.')}catch(e){message(e.message||String(e),'bad')}finally{busy=false;lockUI()}}
+    $('allocations').addEventListener('input',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(!f||!allocations[i])return;allocations[i][f]=e.target.value;sum()});
+    $('allocations').addEventListener('change',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(!f||!allocations[i])return;allocations[i][f]=e.target.value;if(f==='soNo'&&e.target.value){const assigned=allocations.filter((x,j)=>j!==i).reduce((n,a)=>n+(Number(a.amount)||0),0),due=orderBalance(e.target.value);allocations[i].amount=Math.max(0,Math.min((Number($('amount').value)||0)-assigned,due))||'';if(!$('customer').value&&!editPaymentId){const so=state.orders.find(x=>x.no===e.target.value);if(so)$('customer').value=so.customer}}drawAllocations()});
+    $('allocations').addEventListener('click',e=>{const i=Number(e.target.dataset.remove);if(e.target.dataset.remove!==undefined&&allocations[i]){allocations.splice(i,1);drawAllocations()}});
+    $('amount').addEventListener('input',sum);$('search').addEventListener('input',()=>{drawHistory();lockUI()});$('override').addEventListener('change',()=>{$('overrideWrap').classList.toggle('hidden',!$('override').checked)});
+    $('addAllocation').onclick=()=>{allocations.push({soNo:'',amount:''});drawAllocations()};$('new').onclick=()=>{fresh();message('Ready for the next payment.')} ;$('save').onclick=()=>{try{if(pending)throw Error('Resolve the pending action first.');pending=payload();sessionStorage.setItem(KEY,JSON.stringify(pending));lockUI();sendPending()}catch(e){message(e.message||String(e),'bad')}};
+    $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm('Check Payment History and Cash Book first. Discard pending action?'))return;pending=null;sessionStorage.removeItem(KEY);lockUI();message('Pending action discarded. Refresh and reconcile before re-entering.','warn')};
+    $('refresh').onclick=refresh;$('cancelVoid').onclick=()=>{voidId='';$('voidBox').classList.add('hidden')};$('confirmVoid').onclick=()=>{try{if(!voidId||!$('voidReason').value.trim())throw Error('Choose the payment and enter a correction reason.');if(!confirm('Void this bookkeeping entry? This does not refund cash to the customer.'))return;pending={action:'voidPayment',paymentId:voidId,reason:$('voidReason').value.trim(),requestId:crypto.randomUUID()};sessionStorage.setItem(KEY,JSON.stringify(pending));lockUI();sendPending()}catch(e){message(e.message||String(e),'bad')}};
+    if(pending)message('An action may already have posted. Use RETRY SAME ACTION to check with the original request ID.','warn');
+    lockUI();refresh();
+  })();
+  </script>
+</body>
+</html>
