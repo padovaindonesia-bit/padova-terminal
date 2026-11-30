@@ -82,7 +82,7 @@ function doGet(e) {
   }
   if(e&&e.parameter&&e.parameter.ui==='payments'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Payments_Staging')
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Receive_Payment_Staging')
       .setTitle('PADOVA V2 — Receive Payment Staging');
   }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
