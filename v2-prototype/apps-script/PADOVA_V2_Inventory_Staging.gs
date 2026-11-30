@@ -433,7 +433,7 @@ function v2AllDispatchStats_(ss){
 }
 function v2Reservations_(ss,all){
   const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),6).filter(r=>v2Ref_(r[2])==='CONFIRMED');
-  const lines=v2Rows_(v2Sheet_(ss,'SO Lines'),6);
+  const lines=v2SOLineRows_(ss);
   const total=new Map(),bySO=new Map();
   orders.forEach(function(so){
     lines.filter(line=>String(line[1])===String(so[0])&&v2Ref_(line[8])!=='REMOVED').forEach(function(line){
