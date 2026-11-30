@@ -49,6 +49,7 @@ function v2InitializeStaging_() {
     });
   });
   v2InitPaymentTabs_(ss);
+  v2InitInvoiceTabs_(ss);
   return 'Staging tables ready';
 }
 
@@ -84,6 +85,11 @@ function doGet(e) {
     v2AuthorizeOwner_();
     return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Receive_Payment_Staging')
       .setTitle('PADOVA V2 — Receive Payment Staging');
+  }
+  if(e&&e.parameter&&e.parameter.ui==='invoices'){
+    v2AuthorizeOwner_();
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Invoice_Owner_Staging')
+      .setTitle('PADOVA V2 — Invoices Staging');
   }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
     if(e.parameter.ui==='dispatch-owner')v2AuthorizeOwner_();
@@ -494,6 +500,7 @@ function v2Dispatch_(body,owner){return v2Lock_(function(ss){
       throw Error('Request ID reused for a different dispatch');
     }
     const movement=v2AppendMovement_(ss,req,v2FindItem_(ss,code),'DISPATCH_OUT','OUT',qty,String(existing[0]),staff,'Physical departure - SJ '+sj);
+    v2InvoiceAfterDispatch_(ss,so.id);
     return {dispatchId:String(existing[0]),movementId:movement.id,duplicate:movement.duplicate,stockAfter:movement.stock,soRemaining:line.remaining-(movement.duplicate?0:qty)};
   }
   if(qty>line.remaining)throw Error('Quantity exceeds undelivered Sales Order balance');
@@ -506,6 +513,7 @@ function v2Dispatch_(body,owner){return v2Lock_(function(ss){
   const id=v2DispatchId_(req),item=v2FindItem_(ss,code);
   v2Sheet_(ss,'Dispatches').appendRow([id,req,new Date(),so.id,so.no,sj,item.itemCode,qty,item.unit,staff,'DISPATCHED',evidence,v2SafeText_(body.notes,200)]);
   const movement=v2AppendMovement_(ss,req,item,'DISPATCH_OUT','OUT',qty,id,staff,'Physical departure - SJ '+sj);
+  v2InvoiceAfterDispatch_(ss,so.id);
   return {dispatchId:id,movementId:movement.id,duplicate:movement.duplicate,stockAfter:movement.stock,soRemaining:line.remaining-qty};
 })}
 function v2CorrectDispatch_(body){return v2Lock_(function(ss){
@@ -558,6 +566,9 @@ function v2OwnerApi(body){
     if(body.action==='reallocatePayment')return v2ReallocatePayment_(body);
     if(body.action==='voidPayment')return v2VoidPayment_(body);
     if(body.action==='paymentAcknowledgementPdf')return v2PaymentAcknowledgementPdf_(body);
+    if(body.action==='invoiceSnapshot')return Object.assign({ok:true},v2InvoiceSnapshot_(v2Open_()));
+    if(body.action==='issueInvoice')return v2IssueInvoice_(body);
+    if(body.action==='invoicePdf')return v2InvoicePdf_(body);
     throw Error('Unsupported owner action');
   }catch(err){return {ok:false,message:String(err&&err.message||err)}}
 }
