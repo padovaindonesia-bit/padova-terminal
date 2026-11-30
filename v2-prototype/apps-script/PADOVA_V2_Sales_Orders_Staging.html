@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PADOVA V2 — Sales Orders</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#203c49;background:#f2f6f7}
+    *{box-sizing:border-box}body{margin:0}header{background:#183d50;color:#fff;padding:17px 20px}
+    .head{max-width:1150px;margin:auto;display:flex;justify-content:space-between;gap:14px;align-items:center}
+    h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 12px}h3{font-size:15px;margin:0}
+    .sub{font-size:13px;color:#c7dfe6}.tag{font-size:11px;font-weight:800;background:#fce39b;color:#72500a;padding:7px 10px;border-radius:15px;white-space:nowrap}
+    main{max-width:1150px;margin:16px auto;padding:0 14px}.notice{background:#fff5de;border-left:4px solid #cca339;padding:11px 14px;border-radius:8px;font-size:13px;line-height:1.5;margin-bottom:14px}
+    .layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr);gap:14px;align-items:start}
+    .card{background:white;border-radius:14px;padding:20px;box-shadow:0 6px 23px #163c490e;margin-bottom:14px}
+    .two,.three{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+    label{display:block;font-size:12px;font-weight:800;color:#456471;margin:10px 0 5px}
+    input,select,textarea{border:1px solid #bed0d6;color:#1b3c49;border-radius:8px;background:white;min-height:42px;padding:9px;font:inherit;font-size:16px;width:100%;min-width:0}
+    input:focus,select:focus,textarea:focus{border-color:#29856c;outline:2px solid #29856c36}input:disabled{background:#eff3f4;color:#68818a}
+    button{border:1px solid #bed0d6;border-radius:8px;background:white;padding:10px 13px;min-height:40px;font-size:13px;font-weight:800;cursor:pointer;color:#2b5261;touch-action:manipulation}
+    button.primary{background:#17765a;border-color:#17765a;color:white}button:disabled{opacity:.5;cursor:wait}button.light{background:#edf6f3}
+    .row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.row input,.row select{flex:1}
+    .section{border-top:1px solid #dce8ec;margin-top:18px;padding-top:15px}.muted{font-size:12px;color:#728893;line-height:1.45}
+    .line{background:#f7fafb;border:1px solid #dce8eb;border-radius:10px;margin:9px 0;padding:12px}
+    .linehead{display:flex;align-items:center;justify-content:space-between;gap:9px}.linehead h3{font-size:13px;color:#284a59}.line .cells{display:grid;grid-template-columns:minmax(140px,1.6fr) minmax(80px,.7fr) minmax(110px,1fr) minmax(110px,1fr);gap:9px}
+    .qty{display:flex;gap:4px}.qty input{text-align:center;padding-left:2px;padding-right:2px}.qty button{padding:7px;min-width:34px}
+    .summary{background:#eef7f3;padding:15px;border-radius:10px;margin-top:14px}.sumrow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;margin:5px 0}
+    .sumrow.total{font-size:20px;font-weight:850;color:#176a52;border-top:1px solid #cfdfd7;padding-top:10px;margin-top:10px}
+    .actions{display:flex;gap:10px;margin-top:15px}.actions button{flex:1}
+    .status{background:#e5f6ee;border-radius:9px;padding:12px;margin-top:13px;color:#166347;font-size:13px;white-space:pre-wrap}
+    .status.bad{background:#ffebea;color:#8e2626}.status.warn{background:#fff2d7;color:#76570b}.hidden{display:none!important}
+    .pending{border-radius:10px;background:#fff1d2;padding:13px;margin-top:10px;font-size:13px}.order{border-bottom:1px solid #e1e9ed;padding:10px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}
+    .order:last-child{border-bottom:none}.order strong{display:block;font-size:14px}.order small{display:block;font-size:12px;color:#6b8390;margin-top:4px}
+    .pill{font-size:11px;font-weight:800;border-radius:14px;padding:4px 7px;display:inline-block;background:#e9f0f3;color:#425f6f}
+    .pill.confirmed{background:#d7f2e7;color:#13684b}.pill.cancelled{background:#ffe4e2;color:#98332d}.search{margin-bottom:9px}
+    @media(max-width:850px){.layout{grid-template-columns:1fr}.card{padding:16px}}
+    @media(max-width:610px){.three{grid-template-columns:1fr 1fr}.line .cells{grid-template-columns:1fr 1fr}.head{align-items:flex-start}.tag{font-size:9px}}
+    @media(max-width:390px){.three{grid-template-columns:1fr}.actions{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <header><div class="head"><div><h1>PADOVA V2 · Sales Orders</h1><div class="sub">Owner only · order commitment, not invoice</div></div><span class="tag">TEST ONLY</span></div></header>
+  <main>
+    <div class="notice">SO records the order commitment. Confirmed SOs reserve outstanding finished goods; saving or cancelling an SO does <b>not</b> change physical stock. Only a confirmed physical dispatch does that. This is the separate sandbox.</div>
+    <div class="layout">
+      <section class="card">
+        <h2 id="heading">New Sales Order</h2>
+        <div class="two">
+          <div><label for="soNo">SO Number (operational reference)</label><input id="soNo" autocomplete="off" placeholder="SO-V2-004"></div>
+          <div><label for="status">Status</label><select id="status"><option value="Pending">Pending</option><option value="Confirmed">Confirmed</option><option value="Cancelled">Cancelled</option></select></div>
+          <div><label for="customer">Customer</label><input id="customer" autocomplete="off" placeholder="Customer / company name"></div>
+          <div><label for="orderDate">Order date</label><input id="orderDate" type="date"></div>
+        </div>
+        <div class="section">
+          <div class="row" style="justify-content:space-between"><h2>Items</h2><button id="addLine" class="light">+ ADD ITEM</button></div>
+          <div id="lines"></div>
+          <div class="muted">Item adjustments accept a signed Rupiah amount, e.g. −10,000 discount or +20,000 extra charge for that line. Quantities remain physical pcs.</div>
+        </div>
+        <div class="section"><h2>Order-wide details</h2>
+          <div class="three">
+            <div><label for="shipping">Shipping (Rp)</label><input id="shipping" type="number" inputmode="decimal" min="0" value="0"></div>
+            <div><label for="other">Other charges (Rp)</label><input id="other" type="number" inputmode="decimal" min="0" value="0"></div>
+            <div><label for="paymentTerms">Payment terms shown on SO</label><select id="paymentTerms"><option value="">Not specified</option><option value="Full">Full payment</option><option value="DP">DP</option></select></div>
+          </div>
+          <label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Optional order notes"></textarea>
+        </div>
+        <div class="summary"><div class="sumrow"><span>Items subtotal</span><strong id="subtotal">Rp0</strong></div><div class="sumrow"><span>Shipping + other charges</span><strong id="charges">Rp0</strong></div><div class="sumrow total"><span>SO total</span><span id="total">Rp0</span></div></div>
+        <div class="actions"><button id="save" class="primary">SAVE SALES ORDER</button><button id="new">NEW / CANCEL EDIT</button></div>
+        <div id="statusMessage" class="status hidden" role="status"></div>
+        <div id="pending" class="pending hidden"><b>Save confirmation uncertain.</b> Retry with the same request ID to prevent duplicates.<div class="actions"><button id="retry">RETRY SAVE</button><button id="discard">DISCARD PENDING</button></div></div>
+      </section>
+      <aside class="card"><h2>Sales Orders</h2><p class="muted">Edit an order, including price and quantity. After an item has left Padova, delivered quantities are protected. SO number stays fixed.</p><input id="search" class="search" placeholder="Search SO number or customer"><button id="refresh">REFRESH LIST</button><div id="history"></div></aside>
+    </div>
+  </main>
+  <script>
+  (()=>{
+    'use strict';
+    const $=id=>document.getElementById(id),KEY='padova-v2-so-pending-v1';
+    const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const money=n=>'Rp'+(Number(n)||0).toLocaleString('id-ID',{maximumFractionDigits:2});
+    let state={items:[],orders:[],suggestedNo:''},editId='',revision=0,lines=[],busy=false,pending=null;
+    try{pending=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch{pending=null}
+    function rpc(body){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body))}
+    function notify(txt,kind='ok'){$('statusMessage').textContent=txt;$('statusMessage').className='status'+(kind==='ok'?'':' '+kind)}
+    function newLine(data={}){return {itemCode:data.itemCode||'',qty:data.qty??1,price:data.price??'',adjustment:data.adjustment??0,notes:data.notes||'',shipped:data.shipped||0}}
+    function sum(){const subtotal=lines.reduce((n,l)=>n+(Number(l.qty)||0)*(Number(l.price)||0)+(Number(l.adjustment)||0),0),charges=(Number($('shipping').value)||0)+(Number($('other').value)||0);$('subtotal').textContent=money(subtotal);$('charges').textContent=money(charges);$('total').textContent=money(subtotal+charges)}
+    function renderLines(){const root=$('lines');root.replaceChildren();lines.forEach((line,i)=>{
+      const card=document.createElement('div');card.className='line';card.dataset.index=String(i);
+      card.innerHTML=`<div class="linehead"><h3>Item ${i+1}${line.shipped?' · '+line.shipped+' already dispatched':''}</h3><button data-remove="${i}" type="button" ${line.shipped?'disabled title="Already dispatched"':''}>REMOVE</button></div><div class="cells"><div><label>Product</label><select data-field="itemCode" data-index="${i}"><option value="">Choose finished goods</option>${state.items.map(x=>`<option value="${esc(x.code)}" ${x.code===line.itemCode?'selected':''}>${esc(x.name)} · ${esc(x.unit)}</option>`).join('')}</select></div><div><label>Quantity</label><div class="qty"><button data-step="-1" data-index="${i}" type="button">−</button><input data-field="qty" data-index="${i}" type="number" inputmode="numeric" min="1" step="1" value="${esc(line.qty)}"><button data-step="1" data-index="${i}" type="button">+</button></div></div><div><label>Unit price (Rp)</label><input data-field="price" data-index="${i}" type="number" inputmode="decimal" min="0" value="${esc(line.price)}"></div><div><label>Adjustment +/- (Rp)</label><input data-field="adjustment" data-index="${i}" type="number" inputmode="decimal" value="${esc(line.adjustment)}"></div></div><label>Item note (optional)</label><input data-field="notes" data-index="${i}" value="${esc(line.notes)}" placeholder="Size, specifications, etc.">`;
+      root.appendChild(card);
+    });sum()}
+    function busyState(){const locked=busy||!!pending;document.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=locked);document.querySelectorAll('#lines button').forEach(b=>b.disabled=locked||b.hasAttribute('title'));for(const id of ['addLine','save','new','refresh'])$(id).disabled=locked;$('retry').disabled=busy;$('discard').disabled=busy;$('pending').classList.toggle('hidden',!pending)}
+    function reset(){editId='';revision=0;for(const id of ['customer','notes'])$(id).value='';$('soNo').value=state.suggestedNo||'';$('soNo').disabled=false;$('status').value='Pending';const now=new Date();$('orderDate').value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');$('shipping').value=0;$('other').value=0;$('paymentTerms').value='';lines=[newLine()];$('heading').textContent='New Sales Order';$('save').textContent='SAVE SALES ORDER';renderLines();busyState()}
+    function edit(id){if(pending)return;const o=state.orders.find(x=>x.id===id);if(!o)return;editId=o.id;revision=o.revision;$('soNo').value=o.no;$('status').value=o.status.charAt(0)+o.status.slice(1).toLowerCase();$('customer').value=o.customer;$('orderDate').value=o.date;$('notes').value=o.notes;$('shipping').value=o.shipping;$('other').value=o.other;$('paymentTerms').value=o.paymentTerms?o.paymentTerms.toUpperCase()==='FULL'?'Full':'DP':'';lines=o.items.map(newLine);$('heading').textContent='Edit '+o.no+' · revision '+o.revision;$('save').textContent='SAVE CHANGES';renderLines();busyState();$('soNo').disabled=true;window.scrollTo({top:0,behavior:'smooth'})}
+    function history(){const q=$('search').value.trim().toUpperCase();const el=$('history');el.replaceChildren();const orders=state.orders.filter(o=>(o.no+' '+o.customer).toUpperCase().includes(q));orders.slice(0,45).forEach(o=>{const box=document.createElement('div');box.className='order';const text=document.createElement('div');text.innerHTML=`<strong>${esc(o.no)} <span class="pill ${o.status.toLowerCase()}">${esc(o.status)}</span></strong><small>${esc(o.customer)} · ${o.items.length} items · ${money(o.grandTotal)}</small>`;const btn=document.createElement('button');btn.textContent='EDIT';btn.disabled=!!pending||busy;btn.onclick=()=>edit(o.id);box.append(text,btn);el.appendChild(box)});if(!orders.length)el.textContent='No Sales Orders found.'}
+    async function refresh(){try{busy=true;busyState();const r=await rpc({action:'soSnapshot'});if(!r?.ok)throw Error(r?.message||'Cannot load SO data');state=r;history();if(!editId&&!pending)reset();notify('SO data loaded. Use the form to create or edit a test order.')}catch(e){notify(e.message||String(e),'bad')}finally{busy=false;busyState()}}
+    function payload(){const no=$('soNo').value.trim(),customer=$('customer').value.trim(),status=$('status').value;if(!no||!customer)throw Error('SO number and customer required.');if(!lines.length)throw Error('Add an item.');
+      const items=lines.map(l=>({itemCode:l.itemCode,qty:Number(l.qty),price:l.price===''?'':Number(l.price),adjustment:Number(l.adjustment)||0,notes:l.notes}));
+      if(items.some(l=>!l.itemCode||!Number.isInteger(l.qty)||l.qty<=0||l.price===''||l.price<0))throw Error('Choose each product and enter a whole quantity and unit price (0 is allowed).');
+      if(new Set(items.map(l=>l.itemCode)).size!==items.length)throw Error('One line per product; combine duplicate quantities.');
+      return {action:'saveSO',requestId:crypto.randomUUID(),soId:editId,expectedRevision:revision,soNo:no,customer,status,orderDate:$('orderDate').value,notes:$('notes').value,shipping:$('shipping').value,other:$('other').value,paymentTerms:$('paymentTerms').value,items};
+    }
+    async function sendPending(){if(!pending)return;try{busy=true;busyState();const r=await rpc(pending);if(!r?.ok)throw Error(r?.message||'Save failed');const number=pending.soNo;pending=null;sessionStorage.removeItem(KEY);state=r;editId='';history();reset();notify(`${number} saved. No physical stock movement occurred. ${r.duplicate?'Previous request recognised; no duplicate SO.':''}`)}catch(e){notify(`Save result uncertain: ${e.message||String(e)}. Please retry with the same request ID.`, 'warn')}finally{busy=false;busyState();history()}}
+    $('lines').addEventListener('input',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(!f||!lines[i])return;lines[i][f]=e.target.value;sum()});
+    $('lines').addEventListener('change',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(f&&lines[i]){lines[i][f]=e.target.value;sum()}});
+    $('lines').addEventListener('click',e=>{const i=Number(e.target.dataset.index);if(e.target.dataset.step&&lines[i]){lines[i].qty=Math.max(1,(Number(lines[i].qty)||0)+Number(e.target.dataset.step));renderLines()}if(e.target.dataset.remove!==undefined&&lines[i]&&!lines[i].shipped){lines.splice(i,1);renderLines()}});
+    $('shipping').addEventListener('input',sum);$('other').addEventListener('input',sum);$('search').addEventListener('input',history);
+    $('addLine').onclick=()=>{lines.push(newLine());renderLines()};$('new').onclick=()=>{reset();notify('Ready for a new SO.')};$('save').onclick=()=>{try{if(pending)throw Error('Resolve pending save first.');pending=payload();sessionStorage.setItem(KEY,JSON.stringify(pending));busyState();sendPending()}catch(e){notify(e.message||String(e),'bad')}};
+    $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm('Check the SO list first. Discard pending save?'))return;pending=null;sessionStorage.removeItem(KEY);busyState();notify('Pending save discarded. Refresh before submitting again.','warn')};
+    $('refresh').onclick=refresh;
+    if(pending)notify('A previous save may have succeeded. Use RETRY SAVE to check with the same request ID.','warn');
+    busyState();refresh();
+  })();
+  </script>
+</body>
+</html>
