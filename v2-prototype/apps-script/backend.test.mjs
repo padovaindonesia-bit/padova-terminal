@@ -53,7 +53,7 @@ assert.equal(context.doGet({parameter:{ui:'dispatch-owner'}}).name,'PADOVA_V2_Di
 assert.equal(context.doGet({parameter:{ui:'dispatch'}}).ownerMode,false);
 assert.equal(context.doGet({parameter:{ui:'dispatch-owner'}}).ownerMode,true);
 assert.equal(context.doGet({parameter:{ui:'sales-orders'}}).name,'PADOVA_V2_Sales_Orders_Staging');
-assert.equal(context.doGet({parameter:{ui:'payments'}}).name,'PADOVA_V2_Payments_Staging');
+assert.equal(context.doGet({parameter:{ui:'payments'}}).name,'PADOVA_V2_Receive_Payment_Staging');
 assert.equal(context.setupPadovaV2Staging(),'Staging tables ready');
 const token='test-secret-device-token';
 props.set('PADOVA_V2_STAGING_DEVICE_SHA256',crypto.createHash('sha256').update(token).digest('hex'));
