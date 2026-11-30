@@ -37,7 +37,7 @@ const server={withSuccessHandler(success){return {...this,success}},withFailureH
  });
 }};
 const storage=new Map();
-const document={getElementById:id=>elements[id],createElement:()=>new El(),querySelectorAll:()=>[]};
+const document={getElementById:id=>elements[id],createElement:()=>new El(),querySelectorAll:selector=>selector==='#history button'?elements.history.children.flatMap(row=>row.children.filter(el=>el.textContent==='EDIT')):[]};
 const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
 vm.runInNewContext(controller,{document,sessionStorage,window:{scrollTo(){}},google:{script:{run:server}},crypto,confirm:()=>true,Number,String,Date,Math,JSON,Promise,Error,Set,console});
 const settle=async()=>{for(let i=0;i<15;i++)await Promise.resolve()};
@@ -45,6 +45,7 @@ await settle();
 assert.equal(elements.soNo.value,'SO-V2-004');
 assert.equal(elements.status.value,'Pending');
 assert.equal(elements.lines.children.length,1);
+assert.equal(elements.history.children[0].children[1].disabled,false,'History Edit buttons must activate after initial load');
 elements.customer.value='DEMO CUSTOMER D';elements.shipping.value='20000';elements.status.value='Pending';elements.paymentTerms.value='DP';
 for(const [field,value] of Object.entries({itemCode:'TEST-PILLOW',qty:'2',price:'100000',adjustment:'-5000'}))elements.lines.listeners.input({target:{dataset:{index:'0',field},value}});
 assert.equal(elements.total.textContent,'Rp215.000');
