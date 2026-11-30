@@ -50,6 +50,7 @@ function v2InitializeStaging_() {
   });
   v2InitPaymentTabs_(ss);
   v2InitInvoiceTabs_(ss);
+  v2InitFinanceTabs_(ss);
   return 'Staging tables ready';
 }
 
@@ -90,6 +91,11 @@ function doGet(e) {
     v2AuthorizeOwner_();
     return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Invoice_Owner_Staging')
       .setTitle('PADOVA V2 — Invoices Staging');
+  }
+  if(e&&e.parameter&&e.parameter.ui==='finance'){
+    v2AuthorizeOwner_();
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Finance_Owner_Staging')
+      .setTitle('PADOVA V2 — Expenses & Cash Book Staging');
   }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
     if(e.parameter.ui==='dispatch-owner')v2AuthorizeOwner_();
@@ -569,6 +575,12 @@ function v2OwnerApi(body){
     if(body.action==='invoiceSnapshot')return Object.assign({ok:true},v2InvoiceSnapshot_(v2Open_()));
     if(body.action==='issueInvoice')return v2IssueInvoice_(body);
     if(body.action==='invoicePdf')return v2InvoicePdf_(body);
+    if(body.action==='financeSnapshot')return Object.assign({ok:true},v2FinanceSnapshot_(v2Open_(),body.period));
+    if(body.action==='recordExpense')return v2FinanceExpense_(body);
+    if(body.action==='reclassifyExpense')return v2FinanceReclassify_(body);
+    if(body.action==='voidExpense')return v2FinanceVoidExpense_(body);
+    if(body.action==='transferAccounts')return v2FinanceTransfer_(body);
+    if(body.action==='voidTransfer')return v2FinanceVoidTransfer_(body);
     throw Error('Unsupported owner action');
   }catch(err){return {ok:false,message:String(err&&err.message||err)}}
 }
