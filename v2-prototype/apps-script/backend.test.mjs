@@ -29,6 +29,7 @@ const sheets={
   ['SOL-TEST-001','SO-TEST-001','TEST-PILLOW',7,'pcs',''],
   ['SOL-TEST-002','SO-TEST-002','TEST-PILLOW',4,'pcs',''],
   ['SOL-TEST-003','SO-TEST-003','TEST-PILLOW',1,'pcs','']]),
+ 'SO Changes':new Sheet([['Change ID','Client Request ID','Changed At','SO ID','SO No','Revision','Action','Before JSON','After JSON','Changed By']]),
  'Dispatches':new Sheet([['Dispatch ID']])
 };
 const workbook={getId:()=>STAGING_ID,getSheetByName:n=>sheets[n],insertSheet:n=>(sheets[n]=new Sheet([]))};
@@ -50,6 +51,7 @@ assert.equal(context.doGet({parameter:{ui:'dispatch'}}).name,'PADOVA_V2_Dispatch
 assert.equal(context.doGet({parameter:{ui:'dispatch-owner'}}).name,'PADOVA_V2_Dispatch_Staging');
 assert.equal(context.doGet({parameter:{ui:'dispatch'}}).ownerMode,false);
 assert.equal(context.doGet({parameter:{ui:'dispatch-owner'}}).ownerMode,true);
+assert.equal(context.doGet({parameter:{ui:'sales-orders'}}).name,'PADOVA_V2_Sales_Orders_Staging');
 assert.equal(context.setupPadovaV2Staging(),'Staging tables ready');
 const token='test-secret-device-token';
 props.set('PADOVA_V2_STAGING_DEVICE_SHA256',crypto.createHash('sha256').update(token).digest('hex'));
@@ -224,4 +226,34 @@ assert.equal(ownerDispatchData.dispatches.find(d=>d.id===firstDispatch.dispatchI
 assert.equal(ownerDispatchData.availability.find(r=>r.itemCode==='TEST-PILLOW').onHand,4);
 assert.equal(sheets['Goods Receipts'].rows.length,receiptCount);
 assert.equal(sheets['Purchasing'].rows.length,purchaseCount);
-console.log('PASS: staff receipts/reversals, owner matching, daily materials + correction, finished production + correction, idempotency, and no double stock');
+// SO lifecycle: prices stay private; Pending creates no reservation or stock
+// movement; Confirmed reserves; cancelled releases; issued numbers are fixed.
+const stockCountBeforeSO=sheets['Stock Movements'].rows.length;
+const soInput={action:'saveSO',requestId:'so-create-1',soNo:'SO-V2-004',customer:'DEMO CUSTOMER D',orderDate:'2026-11-25',status:'Pending',paymentTerms:'DP',shipping:20000,other:0,notes:'Testing',items:[{itemCode:'TEST-PILLOW',qty:2,price:100000,adjustment:-5000,notes:'Classic'}]};
+const soCreate=context.v2OwnerApi(soInput);
+assert.equal(soCreate.ok,true,soCreate.message);
+assert.equal(soCreate.grandTotal,215000);
+const created=soCreate.orders.find(o=>o.no==='SO-V2-004');
+assert.equal(created.status,'PENDING');
+assert.equal(created.paymentTerms,'DP');
+assert.equal(created.items[0].lineTotal,195000);
+assert.equal(context.v2OwnerApi(soInput).duplicate,true);
+assert.equal(sheets['Sales Orders'].rows.length,5);
+assert.equal(sheets['SO Changes'].rows.length,2);
+assert.equal(sheets['Stock Movements'].rows.length,stockCountBeforeSO);
+assert.equal(context.v2StaffApi({action:'dispatchLookup',soNo:'SO-V2-004',deviceToken:token}).items[0].reserved,7);
+const soConfirm=context.v2OwnerApi({...soInput,requestId:'so-edit-1',soId:created.id,expectedRevision:1,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:3,price:120000,adjustment:10000,notes:'Extra'}]});
+assert.equal(soConfirm.ok,true,soConfirm.message);
+assert.equal(soConfirm.orders.find(o=>o.id===created.id).grandTotal,390000);
+assert.equal(context.v2StaffApi({action:'dispatchLookup',soNo:'SO-V2-004',deviceToken:token}).items[0].reserved,10);
+assert.match(context.v2OwnerApi({...soInput,requestId:'so-stale',soId:created.id,expectedRevision:1}).message,/changed since opening/);
+assert.match(context.v2OwnerApi({...soInput,requestId:'so-renumber',soId:created.id,expectedRevision:2,soNo:'SO-V2-005'}).message,/cannot change/);
+const cancelled=context.v2OwnerApi({...soInput,requestId:'so-cancel',soId:created.id,expectedRevision:2,status:'Cancelled'});
+assert.equal(cancelled.ok,true,cancelled.message);
+assert.equal(context.v2StaffApi({action:'dispatchLookup',soNo:'SO-V2-004',deviceToken:token}).items[0].reserved,7);
+assert.equal(sheets['Stock Movements'].rows.length,stockCountBeforeSO);
+assert.match(context.v2OwnerApi({...soInput,requestId:'so-cancel-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Cancelled'}).message,/Cannot cancel/);
+assert.match(context.v2OwnerApi({...soInput,requestId:'so-reduce-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:2,price:10000,adjustment:0}]}).message,/already dispatched/);
+assert.equal(sheets['Goods Receipts'].rows.length,receiptCount);
+assert.equal(sheets['Purchasing'].rows.length,purchaseCount);
+console.log('PASS: receipts, purchasing, production, dispatch, SO lifecycle, idempotency, reservations, and no double stock');
