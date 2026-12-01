@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PADOVA V2 · Pilot Diagnostics</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#163748;background:#eff3f5}
+*{box-sizing:border-box}body{margin:0}header{background:#183b50;color:white;padding:19px 16px}
+.wrap{max-width:850px;margin:auto}header h1{font-size:21px;margin:0}header p{color:#d8e6e9;margin:5px 0 0;font-size:13px}
+main{max-width:850px;margin:20px auto;padding:0 14px}.panel{border-radius:14px;background:#fff;padding:18px;box-shadow:0 4px 25px #16374810;margin-bottom:16px}
+.notice{background:#fff3d4;border-left:4px solid #c98f23;padding:12px;margin-bottom:14px;border-radius:8px;font-size:13px;line-height:1.5}
+button{background:#136b52;border:0;color:#fff;border-radius:8px;font-weight:750;padding:12px 18px;cursor:pointer;font:inherit}
+button:disabled{opacity:.6;cursor:wait}h2{font-size:16px;margin:0 0 10px}
+.status{font-weight:800;margin:14px 0 3px;font-size:16px}.ok{color:#167454}.bad{color:#af3f36}.muted{color:#657d86;font-size:12px;line-height:1.5}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.metric{padding:11px;border-radius:8px;background:#f2f6f8}
+.metric span{display:block;color:#607883;font-size:12px}.metric strong{font-size:20px;display:block;margin-top:3px}
+.issue{padding:13px 0;border-bottom:1px solid #dde9eb}.issue:last-child{border-bottom:0}
+.issue b{font-size:13px}.issue small{display:block;color:#627985;margin-top:4px}
+.issue p{margin:5px 0 0;font-size:13px} .tag{font-size:11px;font-weight:800;padding:4px 7px;border-radius:6px;background:#fae7e3;color:#a13c33}
+.tag.review{background:#fff1d2;color:#8c6723}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+@media(max-width:540px){.metrics{grid-template-columns:repeat(2,1fr)}}
+</style></head><body>
+<header><div class="wrap"><h1>PADOVA V2 · Pilot Diagnostics</h1>
+<p>Four-workbook test · Owner only · Read-only review</p></div></header>
+<main><div class="notice"><b>TEST ONLY.</b> This page checks whether operational records and generated entries are linked consistently. It does not verify bank statements, cash balances, costs, or whether real-life delivery and payment occurred. It never changes records.</div>
+<div class="panel">
+<div class="row"><h2>Record Consistency</h2><button id="check" type="button">RUN CHECK</button></div>
+<div id="status" class="status muted">Select Run Check to examine the V2 pilot records.</div>
+<div class="muted" id="updated"></div>
+</div>
+<div class="panel"><h2>Records checked</h2><div class="metrics" id="metrics"><div class="muted">No check has been run yet.</div></div></div>
+<div class="panel"><h2>Items requiring review</h2><div id="issues"><p class="muted">No results yet.</p></div></div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const labels={customerPayments:'Customer payments',supplierPayments:'Supplier payments',
+ expenses:'Expenses',transfers:'Transfers',dispatches:'Dispatches',invoices:'Invoices',cashEntries:'Cash entries'};
+function run(){
+ $('check').disabled=true;$('status').textContent='Checking linked records…';$('status').className='status muted';
+ google.script.run.withSuccessHandler(r=>{
+   $('check').disabled=false;
+   if(!r||r.ok===undefined||!r.counts){$('status').textContent=r?.message||'Unable to complete check';$('status').className='status bad';return}
+   const issues=r.issues||[],errors=r.byLevel?.ERROR||0,review=r.byLevel?.REVIEW||0;
+   $('status').textContent=errors?'Cross-workbook inconsistencies detected':review?'Record links intact; review items remain':'No link discrepancies found';
+   $('status').className='status '+(errors?'bad':'ok');
+   $('updated').textContent='Checked '+(r.checkedAt||'')+' · '+errors+' error(s), '+review+' review item(s)';
+   const metrics=$('metrics');metrics.replaceChildren();
+   for(const [key,label] of Object.entries(labels)){const el=document.createElement('div');el.className='metric';
+     const name=document.createElement('span');name.textContent=label;
+     const value=document.createElement('strong');value.textContent=String(r.counts[key]??0);el.append(name,value);metrics.appendChild(el)}
+   const list=$('issues');list.replaceChildren();
+   if(!issues.length){const p=document.createElement('p');p.className='muted';p.textContent='No matching discrepancies. This is not a bank reconciliation or month-end close.';list.appendChild(p)}
+   for(const it of issues){const el=document.createElement('div');el.className='issue';
+      const row=document.createElement('div');row.className='row';
+      const title=document.createElement('b');title.textContent=it.module+' · '+it.code;
+      const tag=document.createElement('span');tag.className='tag'+(it.severity==='REVIEW'?' review':'');tag.textContent=it.severity;
+      row.append(title,tag);
+      const id=document.createElement('small');id.textContent=it.ref;
+      const msg=document.createElement('p');msg.textContent=it.message;
+      el.append(row,id,msg);list.appendChild(el)}
+ }).withFailureHandler(e=>{$('check').disabled=false;$('status').textContent='Connection error: '+(e?.message||String(e));$('status').className='status bad';}).v2OwnerApi({action:'pilotAuditSnapshot'});
+}
+$('check').onclick=run;
+})();
+</script></body></html>
