@@ -55,7 +55,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
   const HtmlService={createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),
     createHtmlOutput:html=>({getAs(){return {setName(n){this.name=n;return this},getName(){return this.name},getBytes(){return [...html].map(x=>x.charCodeAt(0))}}}})};
   const ContentService={createTextOutput:s=>({setMimeType(){return {text:s}}}),MimeType:{JSON:'JSON'}};
-  const suite=String.raw\`
+  const suite=String.raw`
     const must=(value,label)=>{if(!value)throw Error('TEST FAILED: '+label)};
     must(setupPadovaV2Staging()==='Staging tables ready','init succeeds');
     const pre=checkPadovaV2FourWorkbookPilot();
@@ -127,7 +127,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
         'cross-book payment interruption recovery','dispatch/invoice interruption recovery']};
-  \`;
+  `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService);
 }
