@@ -130,6 +130,11 @@ function doGet(e) {
     return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Supplier_AP_Owner_Staging')
       .setTitle('PADOVA V2 — Supplier Payments & A/P Staging');
   }
+  if(e&&e.parameter&&e.parameter.ui==='pilot-health'){
+    v2AuthorizeOwner_();
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Pilot_Health_Staging')
+      .setTitle('PADOVA V2 — Pilot Diagnostics');
+  }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
     if(e.parameter.ui==='dispatch-owner')v2AuthorizeOwner_();
     const template=HtmlService.createTemplateFromFile('PADOVA_V2_Dispatch_Staging');
