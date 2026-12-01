@@ -1,9 +1,70 @@
 # PADOVA V2 — four-workbook real-operations pilot
 
 **Status 2026-12-01:** Four native Google Sheets have been created and checked.
-The new cross-workbook router is committed on the **isolated**
-`padova-v2-four-workbook-pilot` branch. **NOT deployed**: existing V2 /dev
-and production PADOVA Terminal both remain on their current data sources.
+The cross-workbook router, read-only audit, owner diagnostics screen and
+repeatable regression tests are committed on the **isolated**
+`padova-v2-four-workbook-pilot` branch. A **separate private Apps Script
+project copy** has been created but NOT configured with the new source files
+or deployed. The existing V2 /dev and production PADOVA Terminal remain
+on their current data sources.
+
+## Safe, separate Apps Script project created (not configured yet)
+
+- **Separate pilot project**: https://script.google.com/d/1Jr-ETbu8tA5oyIvSLwZXTxQfOPLCtHlontO0cP1rc36FhXFPbbU7gmz0/edit
+- Drive confirmed private owner permission only for `padovaindonesia@gmail.com`.
+- This project is currently an **unchanged copy** of the old V2 staging script.
+  It MUST NOT be used until all branch source files are deployed to this copy
+  and the preflight + runtime browser tests pass. It still references the old
+  single-sandbox backend.
+- The original working V2 Apps Script project and the live Terminal remain
+  untouched.
+- The Google Drive connector can copy the Apps Script file, but cannot edit its
+  internal source code or create a web deployment. Use a browser-capable
+  authorized workflow for that final step; do not mistake GitHub commits for
+  deployment.
+
+### Sources to install in the separate pilot project
+
+Use the versions in **this branch** and preserve their Apps Script
+basenames. Replace the copied project's existing code files; do not copy
+over the original staging or live project. Core routing and owners:
+
+1. `PADOVA_V2_Inventory_Staging.gs` — 30-table routing and owner API
+2. `PADOVA_V2_Payments_Staging.gs`
+3. `PADOVA_V2_Invoices_Staging.gs`
+4. `PADOVA_V2_Finance_Staging.gs`
+5. `PADOVA_V2_Supplier_AP_Staging.gs`
+6. `PADOVA_V2_Pilot_Audit_Staging.gs` — **read-only** link reconciliation
+
+Install existing staging `.html` owner/staff screens unchanged from this
+branch, plus `PADOVA_V2_Pilot_Health_Staging.html` for owner diagnostics.
+Do not duplicate `.gs` and `.html` filenames with identical basenames:
+Apps Script's editor forbids that.
+
+Run `checkPadovaV2FourWorkbookPilot()` **read-only** before any writes. Then
+visit the owner's `/dev?ui=pilot-health` screen in the **new** project.
+Ensure it reports no errors on the copied fictional baseline. A clean check
+means data links are consistent, **not** that real accounting/bank balances
+are reconciled.
+
+### Tests completed
+
+The in-memory cross-workbook integration suite passed on this branch.
+It exercises purchasing against a physical receipt, confirmed SO, cash
+deposit, final dispatch and automatic invoice, operating expense,
+supplier A/P payment, duplicate-submit retries, interrupted Cash Book write
+and recovery, interrupted invoice issuance and recovery **without
+duplicating dispatch**, and read-only audit detection of missing cash.
+It does not interact with any actual Google Sheet.
+
+Run locally after checkout:
+
+```bash
+node v2-prototype/apps-script/four-workbook-pilot.test.mjs
+```
+
+The tests are a prerequisite—not a substitute—for the Apps Script
+browser-to-Sheet validation in the separate pilot project.
 
 ## Four destinations
 
