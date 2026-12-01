@@ -10,7 +10,34 @@
  * - All changes use immutable event rows + stable clientRequestId.
  * - No source of stock other than POSTED Stock Movements.
  */
-const V2_STAGING_SPREADSHEET_ID = '1nVvEU51gktNpt8T4XDaokqw33O-yVgbyEWx4D62OBuI';
+/**
+ * PADOVA V2 FOUR-WORKBOOK PILOT — isolated from the existing V2 /dev app.
+ * Every production data sheet is allowlisted to ONE specific workbook.
+ * Do not deploy this pilot over the currently working staging Apps Script.
+ */
+const V2_STAGING_SPREADSHEET_ID = '1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U';
+const V2_SPLIT_BOOK_IDS = Object.freeze({
+  sales: '1scW1W2eiNUsSB_XMyZ7MfSIW38ZTZV-Oy0ghjY-S0NI',
+  inventory: '1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U',
+  purchasing: '1iwK40fRjOoZ4AyMEbc1hiT277R7eVVYqOLfyVrOJfo0',
+  finance: '1rhsql3xnvGtnx3P5SGW9t8Q3CQc-d5J1nJF_5xPfRP8'
+});
+const V2_SPLIT_SHEET_GROUPS = Object.freeze({
+  'Sales Orders':'sales','SO Lines':'sales','SO Changes':'sales',
+  'Dispatches':'sales','Payments':'sales',
+  'Payment Allocations':'sales','Payment Changes':'sales',
+  'Invoices':'sales','Invoice Lines':'sales','Invoice Events':'sales',
+  'Item Master':'inventory','Current Stock':'inventory',
+  'Goods Receipts':'inventory','Receipt Reversals':'inventory',
+  'Stock Movements':'inventory','Test Checks':'inventory',
+  'Purchasing':'purchasing','Purchase Receipt Links':'purchasing',
+  'Purchase Save Requests':'purchasing',
+  'Supplier Payments':'purchasing','Supplier Payment Allocations':'purchasing',
+  'Supplier Payment Events':'purchasing','Supplier Invoice Terms':'purchasing',
+  'Payment Accounts':'finance','Cash Book':'finance',
+  'Expense Categories':'finance','Expenses':'finance',
+  'Expense Splits':'finance','Expense Events':'finance','Transfers':'finance'
+});
 const V2_OWNER_EMAIL = 'padovaindonesia@gmail.com';
 const V2_HEADER = {
   'Goods Receipts': ['Receipt ID','Received Date','Item Code','Qty Received','Unit','Supplier','Supplier Doc Ref','Recorded By','Status','Linked Purchase ID','Notes','Client Request ID'],
@@ -155,12 +182,38 @@ function v2SafeText_(input,maxLength){
   if(/[\r\n\t]/.test(value))throw Error('Use a single line of text');
   return /^[=+\-@]/.test(value)?"'"+value:value;
 }
+/**
+ * A request-scoped workbook adapter. All existing module functions retain
+ * their (ss, sheetName) contract while getSheetByName/insertSheet are routed.
+ * Cache one spreadsheet handle per workbook per request; never try to store
+ * mutable/global handles between Apps Script executions.
+ * Unrecognized sheets fail closed and can NEVER fall back to the old sandbox.
+ */
 function v2Open_(){
-  const ss=SpreadsheetApp.openById(V2_STAGING_SPREADSHEET_ID);
-  if(ss.getId()!==V2_STAGING_SPREADSHEET_ID)throw Error('Not the V2 sandbox');
-  return ss;
+  const cache={};
+  function bookFor_(name){
+    const group=V2_SPLIT_SHEET_GROUPS[String(name||'')];
+    if(!group)throw Error('Unregistered V2 pilot sheet: '+name);
+    const id=V2_SPLIT_BOOK_IDS[group];
+    if(!id)throw Error('V2 pilot workbook not configured: '+group);
+    if(!cache[id]){
+      const book=SpreadsheetApp.openById(id);
+      if(!book||book.getId()!==id)throw Error('V2 pilot workbook mismatch: '+group);
+      cache[id]=book;
+    }
+    return cache[id];
+  }
+  return {
+    getId:()=>V2_STAGING_SPREADSHEET_ID,
+    getSheetByName:name=>bookFor_(name).getSheetByName(name),
+    insertSheet:name=>bookFor_(name).insertSheet(name)
+  };
 }
-function v2Sheet_(ss,name){const sheet=ss.getSheetByName(name);if(!sheet)throw Error('Missing staging sheet: '+name);return sheet}
+function v2Sheet_(ss,name){
+  const sheet=ss.getSheetByName(name);
+  if(!sheet)throw Error('Missing V2 pilot sheet: '+name);
+  return sheet;
+}
 function v2Rows_(sheet,n){const last=sheet.getLastRow();return last<2?[]:sheet.getRange(2,1,last-1,n).getValues()}
 function v2Id_(prefix){return prefix+'-'+Utilities.getUuid()}
 function v2Qty_(q){const n=Number(q);if(!Number.isFinite(n)||n<=0)throw Error('Quantity must be greater than zero');return n}
