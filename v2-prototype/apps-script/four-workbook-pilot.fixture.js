@@ -121,6 +121,17 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(v2Sheet_(ss,'Cash Book').getParent().getId()===V2_SPLIT_BOOK_IDS.finance,'cash routing');
     must(v2Sheet_(ss,'Dispatches').getParent().getId()===V2_SPLIT_BOOK_IDS.sales,'dispatch routing');
     must(v2Sheet_(ss,'Stock Movements').getParent().getId()===V2_SPLIT_BOOK_IDS.inventory,'stock routing');
+    const healthy=v2OwnerApi({action:'pilotAuditSnapshot'});
+    must(healthy.ok&&healthy.readyForMonthClose&&healthy.issues.length===0,
+      'read-only pilot audit should pass: '+JSON.stringify(healthy.issues));
+    const lastCash=v2Sheet_(ss,'Cash Book').rows.pop();
+    const detected=v2OwnerApi({action:'pilotAuditSnapshot'});
+    must(!detected.ok&&detected.issues.some(i=>i.code==='MISSING_CASH'),
+      'pilot audit detects missing cross-book Cash Book entry');
+    v2Sheet_(ss,'Cash Book').rows.push(lastCash);
+    const restored=v2OwnerApi({action:'pilotAuditSnapshot'});
+    must(restored.ok&&restored.issues.length===0,
+      'audit clears after the missing cash entry is restored');
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
@@ -128,7 +139,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
