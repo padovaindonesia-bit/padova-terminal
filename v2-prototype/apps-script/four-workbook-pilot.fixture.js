@@ -107,7 +107,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     v2Sheet_(ss,'Invoices').failNext=true;
     const secondDispatch={action:'dispatchConfirm',requestId:'dispatch-2',staffId:'OWNER',soNo:'SO-PILOT-02',sjNo:'SJ-PILOT-2',itemCode:'TEST-PILLOW',qty:1};
     const firstTry=v2OwnerApi(secondDispatch);
-    must(!firstTry.ok&&/INJECTED/.test(firstTry.message),'invoice failure injection');
+    must(!firstTry.ok&&/INJECTED/.test(firstTry.message),'invoice failure injection: '+JSON.stringify(firstTry));
     const afterFirst=v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'));
     must(beforeStock-afterFirst===1,'stock deducted exactly once before retry');
     const healed=v2OwnerApi(secondDispatch);
