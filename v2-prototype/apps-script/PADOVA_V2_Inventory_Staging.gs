@@ -2,7 +2,7 @@
  * PADOVA V2 — INVENTORY STAGING ONLY
  * Do not replace the existing PADOVA Terminal Apps Script with this file.
  *
- * - Only the dedicated V2 sandbox spreadsheet is allowed.
+ * - This isolated pilot routes data to FOUR allowlisted V2 test workbooks.
  * - Staff web endpoint supports physical stock movements only, authenticated by a
  *   private device token. It never returns or accepts prices/payments.
  * - Owner purchasing is restricted to the signed-in Padova owner only.
@@ -213,6 +213,39 @@ function v2Sheet_(ss,name){
   const sheet=ss.getSheetByName(name);
   if(!sheet)throw Error('Missing V2 pilot sheet: '+name);
   return sheet;
+}
+/**
+ * Owner-run, READ-ONLY preflight for the four-book pilot.
+ * Checks all registered destinations, workbook IDs and their expected
+ * column headings. It never writes to Sheets or changes the current app.
+ * Returns a compact set of actionable failures before opening any pilot UI.
+ */
+function checkPadovaV2FourWorkbookPilot(){
+  v2AuthorizeOwner_();
+  const ss=v2Open_(),failures=[],checked=[];
+  Object.keys(V2_SPLIT_SHEET_GROUPS).forEach(function(name){
+    try{
+      const sheet=v2Sheet_(ss,name);
+      const group=V2_SPLIT_SHEET_GROUPS[name];
+      const expectedId=V2_SPLIT_BOOK_IDS[group];
+      const actualId=sheet.getParent().getId();
+      if(actualId!==expectedId)throw Error('Wrong workbook: '+actualId);
+      const expected=V2_HEADER[name]||
+        (typeof V2_PAYMENT_HEADER!=='undefined'?V2_PAYMENT_HEADER[name]:null)||
+        (typeof V2_INVOICE_HEADER!=='undefined'?V2_INVOICE_HEADER[name]:null)||
+        (typeof V2_FINANCE_HEADER!=='undefined'?V2_FINANCE_HEADER[name]:null)||
+        (typeof V2_SUPPLIER_HEADER!=='undefined'?V2_SUPPLIER_HEADER[name]:null);
+      if(expected){
+        const actual=sheet.getRange(1,1,1,expected.length).getDisplayValues()[0];
+        expected.forEach(function(label,index){
+          if(actual[index]!==label)throw Error('Header '+(index+1)+' expected '+label+', found '+actual[index]);
+        });
+      }
+      checked.push({tab:name,workbook:group,rows:sheet.getLastRow()});
+    }catch(e){failures.push({tab:name,error:String(e.message||e)})}
+  });
+  return {ok:failures.length===0,registered:checked.length+failures.length,
+    checked:checked.length,failures:failures};
 }
 function v2Rows_(sheet,n){const last=sheet.getLastRow();return last<2?[]:sheet.getRange(2,1,last-1,n).getValues()}
 function v2Id_(prefix){return prefix+'-'+Utilities.getUuid()}
