@@ -54,6 +54,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
   const PropertiesService={getScriptProperties:()=>({getProperty(){return ''},setProperty(){}})};
   const HtmlService={createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),
     createHtmlOutput:html=>({getAs(){return {setName(n){this.name=n;return this},getName(){return this.name},getBytes(){return [...html].map(x=>x.charCodeAt(0))}}}})};
+  const Logger={log(){}};
   const ContentService={createTextOutput:s=>({setMimeType(){return {text:s}}}),MimeType:{JSON:'JSON'}};
   const suite=String.raw`
     const must=(value,label)=>{if(!value)throw Error('TEST FAILED: '+label)};
@@ -107,11 +108,12 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     v2Sheet_(ss,'Invoices').failNext=true;
     const secondDispatch={action:'dispatchConfirm',requestId:'dispatch-2',staffId:'OWNER',soNo:'SO-PILOT-02',sjNo:'SJ-PILOT-2',itemCode:'TEST-PILLOW',qty:1};
     const firstTry=v2OwnerApi(secondDispatch);
-    must(!firstTry.ok&&/INJECTED/.test(firstTry.message),'invoice failure injection: '+JSON.stringify(firstTry));
+    must(firstTry.ok,'physical dispatch stays successful even if auto-invoice fails: '+JSON.stringify(firstTry));
     const afterFirst=v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'));
     must(beforeStock-afterFirst===1,'stock deducted exactly once before retry');
+    must(v2OwnerApi({action:'invoiceSnapshot'}).invoices.length===1,'invoice temporarily absent, ready for recovery');
     const healed=v2OwnerApi(secondDispatch);
-    must(healed.ok&&healed.duplicate,'dispatch retry healed invoice '+healed.message);
+    must(healed.ok&&healed.duplicate,'same dispatch retry heals invoice without stock duplication '+healed.message);
     must(v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'))===afterFirst,'no repeat stock movement');
     inv=v2OwnerApi({action:'invoiceSnapshot'});
     must(inv.invoices.length===2,'exactly two issued invoices');
@@ -129,5 +131,5 @@ function runPadovaFourWorkbookPilot(sourceCode) {
         'cross-book payment interruption recovery','dispatch/invoice interruption recovery']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
-    'HtmlService','ContentService',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService);
+    'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
 }
