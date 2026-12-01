@@ -18,7 +18,8 @@ const moduleNames = [
   'PADOVA_V2_Payments_Staging.gs',
   'PADOVA_V2_Invoices_Staging.gs',
   'PADOVA_V2_Finance_Staging.gs',
-  'PADOVA_V2_Supplier_AP_Staging.gs'
+  'PADOVA_V2_Supplier_AP_Staging.gs',
+  'PADOVA_V2_Pilot_Audit_Staging.gs'
 ];
 const source = moduleNames
   .map(name => fs.readFileSync(new URL('./' + name, import.meta.url), 'utf8'))
