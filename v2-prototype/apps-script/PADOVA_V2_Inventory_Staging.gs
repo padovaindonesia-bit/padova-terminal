@@ -674,6 +674,7 @@ function v2OwnerApi(body){
     if(body.action==='transferAccounts')return v2FinanceTransfer_(body);
     if(body.action==='voidTransfer')return v2FinanceVoidTransfer_(body);
     if(body.action==='supplierSnapshot')return Object.assign({ok:true},v2SupplierSnapshot_(v2Open_()));
+    if(body.action==='pilotAuditSnapshot')return Object.assign({ok:true},v2PilotAuditSnapshot_(v2Open_()));
     if(body.action==='paySupplier')return v2SupplierPay_(body);
     if(body.action==='reallocateSupplierPayment')return v2SupplierReallocate_(body);
     if(body.action==='voidSupplierPayment')return v2SupplierVoid_(body);
