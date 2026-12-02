@@ -47,7 +47,7 @@ const V2_HEADER = {
   'Purchasing': ['Purchase ID','Supplier','Supplier Invoice No','Invoice Date','Item Code','Invoice Qty','Invoice Unit','Stock Qty','Stock Unit','Unit Cost','Invoice Amount','Goods Receipt ID','Payment Status','Notes','Match Status','Updated At','Client Request ID','Revision','Payload Hash','Match Mode'],
   'Purchase Save Requests': ['Client Request ID','Purchase ID','Payload Hash','Saved At','Revision'],
   'Sales Orders': ['SO ID','SO No','Status','Customer','Order Date','Notes','Shipping Charge','Other Charge','Payment Terms','Revision','Updated At','Client Request ID','Payload Hash'],
-  'SO Lines': ['SO Line ID','SO ID','Item Code','Ordered Qty','Unit','Notes','Unit Price','Adjustment (+/-)','Line Status','Updated At'],
+  'SO Lines': ['SO Line ID','SO ID','Item Code','Ordered Qty','Unit','Notes','Unit Price','Adjustment (+/-)','Line Status','Updated At','Adjustment Reason'],
   'SO Changes': ['Change ID','Client Request ID','Changed At','SO ID','SO No','Revision','Action','Before JSON','After JSON','Changed By'],
   'Dispatches': ['Dispatch ID','Client Request ID','Dispatched At','SO ID','SO No','Surat Jalan No','Item Code','Qty','Unit','Recorded By','Status','Evidence URL','Notes']
 };
@@ -436,7 +436,7 @@ function v2SO_(ss,number){
   const r=matches[0];
   return {id:String(r[0]),no:String(r[1]),status:v2Ref_(r[2]),customer:String(r[3]||'')};
 }
-function v2SOLineRows_(ss){return v2Rows_(v2Sheet_(ss,'SO Lines'),10)}
+function v2SOLineRows_(ss){return v2Rows_(v2Sheet_(ss,'SO Lines'),11)}
 function v2SOActiveLines_(ss,id){return v2SOLineRows_(ss).filter(r=>String(r[1])===id&&v2Ref_(r[8])!=='REMOVED')}
 function v2SONumberSuggestion_(ss){
   const used=new Set(v2Rows_(v2Sheet_(ss,'Sales Orders'),13).map(r=>v2Ref_(r[1])));
@@ -451,7 +451,7 @@ function v2SORecord_(ss,row,all){
   const lines=v2SOActiveLines_(ss,id).map(r=>{
     const item=v2FindItem_(ss,r[2]),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
     const shipped=all.dispatches.filter(d=>d.soId===id&&v2Code_(d.itemCode)===v2Code_(item.itemCode)).reduce((n,d)=>n+d.net,0);
-    return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
+    return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),adjustmentReason:String(r[10]||''),shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
   });
   const shipping=Number(row[6])||0,other=Number(row[7])||0;
   return {id,no:String(row[1]),status:v2Ref_(row[2]),customer:String(row[3]||''),date:row[4] instanceof Date?Utilities.formatDate(row[4],'Asia/Jakarta','yyyy-MM-dd'):String(row[4]||''),notes:String(row[5]||''),shipping,other,paymentTerms:String(row[8]||''),revision:Number(row[9])||0,items:lines,grandTotal:lines.reduce((n,l)=>n+l.lineTotal,0)+shipping+other};
@@ -483,8 +483,16 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
     const item=v2FindItem_(ss,l.itemCode),code=v2Code_(item.itemCode),qty=v2Qty_(l.qty),price=v2SOMoney_(l.price,'item price'),adjustment=v2SOMoney_(l.adjustment,'item adjustment',true);
     if(item.itemType!=='FINISHED_GOODS'||seen.has(code)||!Number.isInteger(qty))throw Error('Items must be unique finished goods with whole-unit quantities');
     if(qty*price+adjustment<0)throw Error('Line total cannot be negative');
+    const adjustmentReason=v2SafeText_(l.adjustmentReason,160);
+    if(adjustment!==0&&!adjustmentReason){
+      // Historic orders may predate the dedicated adjustment reason field.
+      // Do not block an unrelated edit unless the adjustment itself changes.
+      const originalId=String(body.soId||'');
+      const old=v2SOLineRows_(ss).find(r=>String(r[1])===originalId&&v2Code_(r[2])===code);
+      if(!old||Number(old[7])!==adjustment)throw Error('Explain the discount or extra charge for '+item.itemName);
+    }
     seen.add(code);
-    return {code:item.itemCode,unit:item.unit,qty,price,adjustment,notes:v2SafeText_(l.notes,160)};
+    return {code:item.itemCode,unit:item.unit,qty,price,adjustment,notes:v2SafeText_(l.notes,160),adjustmentReason:adjustmentReason};
   });
   const total=desired.reduce((n,l)=>n+l.qty*l.price+l.adjustment,0)+shipping+other;
   if(total<0)throw Error('SO total cannot be negative');
@@ -523,7 +531,7 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const oldWithRows=v2SOLineRows_(ss).map((r,i)=>({row:r,index:i+2})).filter(x=>String(x.row[1])===id);
   desired.forEach(l=>{
     const old=oldWithRows.find(x=>v2Code_(x.row[2])===v2Code_(l.code));
-    const line=[old?String(old.row[0]):v2Id_('SOL'),id,l.code,l.qty,l.unit,l.notes,l.price,l.adjustment,'ACTIVE',updated];
+    const line=[old?String(old.row[0]):v2Id_('SOL'),id,l.code,l.qty,l.unit,l.notes,l.price,l.adjustment,'ACTIVE',updated,l.adjustmentReason];
     if(old)lineSheet.getRange(old.index,1,1,line.length).setValues([line]);
     else lineSheet.appendRow(line);
   });
