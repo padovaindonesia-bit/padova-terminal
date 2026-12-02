@@ -82,6 +82,14 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(purchase.ok,'owner purchase '+purchase.message);
     const so=v2OwnerApi({action:'saveSO',requestId:'so-1',customer:'FAKE CUSTOMER',soNo:'SO-PILOT-01',status:'Confirmed',orderDate:'2026-12-01',paymentTerms:'DP',items:[{itemCode:'TEST-PILLOW',qty:2,price:100000,adjustment:0}],shipping:0,other:0});
     must(so.ok,'SO creation '+so.message);
+    const dispatchChoicesBefore=v2OwnerApi({action:'dispatchChoices'});
+    must(dispatchChoicesBefore.ok&&dispatchChoicesBefore.orders.some(o=>o.no==='SO-PILOT-01'),
+      'dispatch picker includes confirmed order with remaining units');
+    must(dispatchChoicesBefore.orders.every(o=>!Object.keys(o).some(k=>/price|total|cost|payment/i.test(k))),
+      'staff-safe SO picker contains no financial amounts');
+    const dispatchLookupBefore=v2OwnerApi({action:'dispatchLookup',soNo:'SO-PILOT-01'});
+    must(dispatchLookupBefore.ok&&dispatchLookupBefore.items.length===1,
+      'SO lookup supplies the outstanding product');
     const adjusted=v2OwnerApi({action:'saveSO',requestId:'so-adjust-reason',customer:'FAKE CUSTOMER',
       soNo:'SO-PILOT-ADJUST',status:'Pending',orderDate:'2026-12-01',
       items:[{itemCode:'TEST-PILLOW',qty:1,price:800000,adjustment:-50000,
@@ -91,6 +99,8 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(adjustedRecord&&adjustedRecord.items[0].adjustmentReason==='Fictional VIP discount',
       'adjustment reason persists independently from size/specification note');
     must(adjustedRecord.grandTotal===750000,'signed discount applied once');
+    const choicesWithPending=v2OwnerApi({action:'dispatchChoices'});
+    must(!choicesWithPending.orders.some(o=>o.no==='SO-PILOT-ADJUST'),'pending orders excluded from dispatch list');
     const invalid=v2OwnerApi({action:'saveSO',requestId:'so-adjust-missing-reason',customer:'FAKE CUSTOMER',
       soNo:'SO-PILOT-BAD',status:'Pending',orderDate:'2026-12-01',
       items:[{itemCode:'TEST-PILLOW',qty:1,price:800000,adjustment:-50000,
@@ -100,6 +110,9 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(v2OwnerApi(customerReq).ok,'customer deposit');
     const dispatchReq={action:'dispatchConfirm',requestId:'dispatch-1',staffId:'OWNER',soNo:'SO-PILOT-01',sjNo:'SJ-PILOT-1',itemCode:'TEST-PILLOW',qty:2};
     must(v2OwnerApi(dispatchReq).ok,'final dispatch');
+    const afterFullDispatch=v2OwnerApi({action:'dispatchChoices'});
+    must(!afterFullDispatch.orders.some(o=>o.no==='SO-PILOT-01'),
+      'fully dispatched SO disappears from picker');
     let inv=v2OwnerApi({action:'invoiceSnapshot'});
     must(inv.ok&&inv.invoices.length===1&&inv.invoices[0].grandTotal===200000&&inv.invoices[0].dueNow===130000,'auto invoice');
     const expense=v2OwnerApi({action:'recordExpense',requestId:'expense-1',expenseDate:'2026-12-01',payee:'TEST PAYEE',description:'Electricity',amount:15000,accountId:'DEMO-CASH',splits:[{category:'UTILITIES',amount:15000}],period:'2026-12'});
@@ -164,7 +177,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
