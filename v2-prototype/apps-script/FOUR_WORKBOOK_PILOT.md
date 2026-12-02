@@ -66,6 +66,99 @@ node v2-prototype/apps-script/four-workbook-pilot.test.mjs
 The tests are a prerequisite—not a substitute—for the Apps Script
 browser-to-Sheet validation in the separate pilot project.
 
+## 2026-12-02 — Fictional multi-stage partial-dispatch regression (PASSED IN MEMORY; REAL SHEETS PENDING)
+
+**Simulated regression added** in `four-workbook-pilot.fixture.js` and executed
+successfully against the actual pilot source modules in an isolated in-memory
+four-workbook environment. The case:
+- Create a Confirmed SO with **2 fictional pillows + 1 fictional bolster**,
+  two item specifications and Rp5,000 shipping (Rp325,000 order total).
+- Deliver pillow 1, then bolster 1, then pillow 1, on **three different SJs**.
+- After the first and second dispatch, check remaining quantities, physical
+  deductions, SO dropdown visibility and **NO invoice**.
+- After the third (final) dispatch, verify a single Rp325,000 invoice with
+  two item lines, no invoice review warning, and the SO removed from the
+  dispatch dropdown.
+- Retry first and final dispatch using their exact prior request IDs:
+  zero duplicate physical stock, invoice lines or invoice header.
+- An extra dispatch beyond the remaining balance is blocked.
+- No customer payment or Cash Book row is created merely by dispatch.
+- Existing regression suite including all **30 workbook header checks** passes.
+
+**Actual pilot read-only baseline on 2026-12-02:** The existing
+`TEST-PILLOW` has 22 fictional pieces on hand, and the Confirmed
+SO balances collectively reserve **all 22**. No spare demo-pillow stock
+is available for a NEW order without producing additional fictional stock.
+Do not override another SO's reservation to conduct this test.
+
+### Next: run a separate actual-Google-Sheets partial-delivery scenario
+
+Work / owner tester instructions (ONLY isolated four-workbook pilot):
+
+1. Recheck the live pilot baseline and capture before-counts in
+   `Sales Orders`, `SO Lines`, `Dispatches`, `Invoices`,
+   `Invoice Lines`, `Stock Movements`, `Payments`, `Cash Book`
+   and owner diagnostics. Ensure the following test reference is unused.
+2. Instead of touching real-item opening quantities, create **three
+   fictional packed `TEST-PILLOW` pieces** through the pilot's
+   `v2StockIn_` finished-production backend with staffId
+   `OWNER-PILOT-TEST` and stable request ID
+   `PARTIAL-261202-A-PRODUCED`. Prefer the authorized Staff Stock UI
+   if a valid device token is available; otherwise run the pilot-only
+   Apps Script owner-controlled wrapper below. Do **not** directly append
+   to `Stock Movements` or edit `Opening Qty`.
+3. Create `SO-PARTIAL-TEST-261202-A`, customer
+   `FICTIONAL PARTIAL DELIVERY TEST`, Confirmed, one line
+   `TEST-PILLOW` (3 pcs × Rp100,000), shipping Rp5,000, no
+   DP/payment. Confirm total Rp305,000, original order still unmodified.
+4. In `/dev?ui=dispatch-owner`, select the newly created SO from
+   the dropdown. Dispatch **one pillow** under
+   `SJ-PARTIAL-TEST-261202-A1`. Confirm 2 remaining and no invoice.
+   Repeat **one pillow** under `SJ-PARTIAL-TEST-261202-A2`; confirm 1
+   remaining and still no invoice. Finally dispatch **one pillow** under
+   `SJ-PARTIAL-TEST-261202-A3`; confirm zero remaining, exactly
+   one automatically issued Rp305,000 invoice and the SO removed
+   from the outstanding dropdown.
+5. Verify diff counts: +1 Sales Order; +1 SO Line; +3 Dispatches;
+   +4 `Stock Movements` (one fictional production IN, three
+   dispatch OUT); +1 Invoice; +1 Invoice Line; +0 Payments;
+   +0 Cash Book. Physical `TEST-PILLOW` should return to its
+   **before-test on-hand** quantity if no unrelated transaction occurred.
+   Review any failed or interrupted action **before** retrying.
+6. Replay a saved dispatch request with its original request ID and
+   matching payload through the owner-authorized Apps Script test
+   interface. Verify response marks duplicate and all register counts,
+   current quantity and invoice remain unchanged. Do not click Save
+   again with a **new** ID.
+7. Re-run the 30 checks and owner diagnostics. The old
+   `INV-V2-0001` review item may legitimately remain; do not alter
+   that unrelated invoice to make the test green.
+8. Report the actual pilot results, ledger counts and any limitations
+   separately from the **simulated** regression results.
+
+Optional **temporary wrapper for step 2** in the isolated pilot Apps
+Script project only, if the Staff Stock device-token workflow is unavailable;
+run only once and leave the request ID unchanged on retry:
+
+```javascript
+function runPilotPartialProductionSeed_TEST_ONLY() {
+  v2AuthorizeOwner_();
+  return v2StockIn_({
+    itemCode: 'TEST-PILLOW',
+    qty: 3,
+    staffId: 'OWNER-PILOT-TEST',
+    requestId: 'PARTIAL-261202-A-PRODUCED'
+  });
+}
+```
+
+Remove the temporary wrapper after testing. This wrapper is
+**not** an authorization bypass for the real staff workflow; staff
+tablet login remains a separate unverified test. No scripts or
+automations should do this against the live Terminal.
+
+---
+
 ## 2026-12-02 — Dispatch SO picker and item autofill (SOURCE READY; NOT YET DEPLOYED)
 
 Owner tested the dispatch page and requested (1) a dropdown of existing
