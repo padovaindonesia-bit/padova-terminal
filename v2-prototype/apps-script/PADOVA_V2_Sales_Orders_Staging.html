@@ -22,8 +22,8 @@
     .row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}.row input,.row select{flex:1}
     .section{border-top:1px solid #dce8ec;margin-top:18px;padding-top:15px}.muted{font-size:12px;color:#728893;line-height:1.45}
     .line{background:#f7fafb;border:1px solid #dce8eb;border-radius:10px;margin:9px 0;padding:12px}
-    .linehead{display:flex;align-items:center;justify-content:space-between;gap:9px}.linehead h3{font-size:13px;color:#284a59}.line .cells{display:grid;grid-template-columns:minmax(140px,1.6fr) minmax(80px,.7fr) minmax(110px,1fr) minmax(110px,1fr);gap:9px}
-    .qty{display:flex;gap:4px}.qty input{text-align:center;padding-left:2px;padding-right:2px}.qty button{padding:7px;min-width:34px}
+    .linehead{display:flex;align-items:center;justify-content:space-between;gap:9px}.linehead h3{font-size:13px;color:#284a59}.line .cells{display:grid;grid-template-columns:minmax(190px,1.8fr) minmax(140px,1fr) minmax(160px,1fr);gap:10px}.line .cells input.qty-input{font-size:19px;font-weight:750;text-align:left;padding:11px 13px;font-variant-numeric:tabular-nums}.adjusts{display:grid;grid-template-columns:minmax(145px,1fr) minmax(140px,1fr) minmax(180px,2fr);gap:10px;margin-top:8px}.adjusts .hidden-adjust{visibility:hidden}
+    input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
     .summary{background:#eef7f3;padding:15px;border-radius:10px;margin-top:14px}.sumrow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;margin:5px 0}
     .sumrow.total{font-size:20px;font-weight:850;color:#176a52;border-top:1px solid #cfdfd7;padding-top:10px;margin-top:10px}
     .actions{display:flex;gap:10px;margin-top:15px}.actions button{flex:1}
@@ -34,7 +34,7 @@
     .pill{font-size:11px;font-weight:800;border-radius:14px;padding:4px 7px;display:inline-block;background:#e9f0f3;color:#425f6f}
     .pill.confirmed{background:#d7f2e7;color:#13684b}.pill.cancelled{background:#ffe4e2;color:#98332d}.search{margin-bottom:9px}
     @media(max-width:850px){.layout{grid-template-columns:1fr}.card{padding:16px}}
-    @media(max-width:610px){.three{grid-template-columns:1fr 1fr}.line .cells{grid-template-columns:1fr 1fr}.head{align-items:flex-start}.tag{font-size:9px}}
+    @media(max-width:610px){.three{grid-template-columns:1fr 1fr}.line .cells{grid-template-columns:1fr 1fr}.adjusts{grid-template-columns:1fr 1fr}.adjusts>div:last-child{grid-column:1/-1}.head{align-items:flex-start}.tag{font-size:9px}}
     @media(max-width:390px){.three{grid-template-columns:1fr}.actions{flex-direction:column}}
   </style>
 </head>
@@ -54,7 +54,7 @@
         <div class="section">
           <div class="row" style="justify-content:space-between"><h2>Items</h2><button id="addLine" class="light">+ ADD ITEM</button></div>
           <div id="lines"></div>
-          <div class="muted">Item adjustments accept a signed Rupiah amount, e.g. −10,000 discount or +20,000 extra charge for that line. Quantities remain physical pcs.</div>
+          <div class="muted">Choose Discount or Extra charge, enter a positive Rupiah amount and state the reason. Quantity is typed directly; no tiny +/− buttons.</div>
         </div>
         <div class="section"><h2>Order-wide details</h2>
           <div class="three">
@@ -65,9 +65,23 @@
           <label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Optional order notes"></textarea>
         </div>
         <div class="summary"><div class="sumrow"><span>Items subtotal</span><strong id="subtotal">Rp0</strong></div><div class="sumrow"><span>Shipping + other charges</span><strong id="charges">Rp0</strong></div><div class="sumrow total"><span>SO total</span><span id="total">Rp0</span></div></div>
+        <div class="section" id="depositArea">
+          <h2>Payment received with this order (optional)</h2>
+          <p class="muted">Enter a DP/payment only if the money has actually arrived. Saving the SO will also create a separate customer payment, allocation and Cash Book entry automatically. Leave blank if unpaid.</p>
+          <div class="three">
+            <div><label for="depositAmount">Amount received (Rp)</label><input id="depositAmount" type="number" min="0" step="1" inputmode="numeric" placeholder="0 — unpaid"></div>
+            <div><label for="depositAccount">Received into</label><select id="depositAccount"><option value="">Choose cash / bank</option></select></div>
+            <div><label for="depositMethod">Payment method</label><select id="depositMethod"><option value="BANK TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="OTHER">Other</option></select></div>
+          </div>
+          <div class="two">
+            <div><label for="depositDate">Date payment received</label><input id="depositDate" type="date"></div>
+            <div><label for="depositReference">Transfer reference (optional)</label><input id="depositReference" autocomplete="off" placeholder="Transfer number or note"></div>
+          </div>
+          <div class="sumrow"><span>Remaining after payment</span><strong id="remaining">Rp0</strong></div>
+        </div>
         <div class="actions"><button id="save" class="primary">SAVE SALES ORDER</button><button id="new">NEW / CANCEL EDIT</button></div>
         <div id="statusMessage" class="status hidden" role="status"></div>
-        <div id="pending" class="pending hidden"><b>Save confirmation uncertain.</b> Retry with the same request ID to prevent duplicates.<div class="actions"><button id="retry">RETRY SAVE</button><button id="discard">DISCARD PENDING</button></div></div>
+        <div id="pending" class="pending hidden"><b id="pendingTitle">Save confirmation uncertain.</b> Retry the same request ID to prevent duplicate Sales Orders or payments. <b>Never make a second manual payment entry while this is pending.</b><div class="actions"><button id="retry">RETRY PENDING STEP</button><button id="discard">DISCARD PENDING</button></div></div>
       </section>
       <aside class="card"><h2>Sales Orders</h2><p class="muted">Edit an order, including price and quantity. After an item has left Padova, delivered quantities are protected. SO number stays fixed.</p><input id="search" class="search" placeholder="Search SO number or customer"><button id="refresh">REFRESH LIST</button><div id="history"></div></aside>
     </div>
