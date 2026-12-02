@@ -630,7 +630,7 @@ function v2DispatchLookup_(ss,soNo){
     const onHand=v2Stock_(ss,item);
     const reserved=reservation.total.get(v2Code_(item.itemCode))||0;
     const thisSO=reservation.bySO.get(so.id+'|'+v2Code_(item.itemCode))||0;
-    return {itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,ordered,shipped,remaining,onHand,reserved,available:onHand-reserved,dispatchable:Math.max(0,Math.min(remaining,onHand-(reserved-thisSO)))};
+    return {itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,notes:String(r[5]||''),ordered,shipped,remaining,onHand,reserved,available:onHand-reserved,dispatchable:Math.max(0,Math.min(remaining,onHand-(reserved-thisSO)))};
   });
   return {so,items};
 }
