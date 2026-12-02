@@ -505,7 +505,7 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const repeated=requestRows.find(r=>String(r[1])===req);
   if(repeated){
     const saved=rows.find(r=>String(r[0])===String(repeated[3]));
-    if(!saved||String(saved[12])!==payloadHash)throw Error('Request ID reused with changed data');
+    if(!saved||![payloadHash,v2Hash_(JSON.stringify({editId,no:v2Ref_(no),customer,date,notes,status,shipping,other,terms,desired:desired.map(({adjustmentReason,...rest})=>rest)}))].includes(String(saved[12])))throw Error('Request ID reused with changed data');
     return Object.assign({ok:true,duplicate:true},v2SOSnapshot_(ss));
   }
   if(rows.some((r,i)=>i!==index&&v2Ref_(r[1])===v2Ref_(no)))throw Error('SO number already exists');
