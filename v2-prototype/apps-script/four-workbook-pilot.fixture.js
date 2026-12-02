@@ -155,6 +155,91 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'))===afterFirst,'no repeat stock movement');
     inv=v2OwnerApi({action:'invoiceSnapshot'});
     must(inv.invoices.length===2,'exactly two issued invoices');
+
+    // Three separate physical shipments of one confirmed two-item SO.
+    // The system must preserve remaining balances and issue just one invoice
+    // when the FINAL outstanding line is dispatched (not before).
+    inventory.appendRow(['TEST-BOLSTER','Test Bolster','Finished Goods','pcs',0,'YES','']);
+    must(v2StockIn_({itemCode:'TEST-BOLSTER',qty:4,staffId:'TEST',requestId:'partial-bolster-built'}).stockAfter===4,
+      'fictional packed bolster inventory exists before dispatch');
+    const phasedSO=v2OwnerApi({action:'saveSO',requestId:'partial-so',customer:'FICTIONAL PHASED CUSTOMER',
+      soNo:'SO-PILOT-PARTIAL-01',status:'Confirmed',orderDate:'2026-12-01',paymentTerms:'DP',
+      items:[{itemCode:'TEST-PILLOW',qty:2,price:100000,adjustment:0,notes:'70x50 cm'},
+        {itemCode:'TEST-BOLSTER',qty:1,price:120000,adjustment:0,notes:'90x75 cm'}],shipping:5000,other:0});
+    must(phasedSO.ok,'multi-item phased SO created: '+phasedSO.message);
+    const partialCode='SO-PILOT-PARTIAL-01';
+    const beforePhasedStockPillow=v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'));
+    const beforePhasedStockBolster=v2Stock_(ss,v2FindItem_(ss,'TEST-BOLSTER'));
+    const beforePhasedCash=v2Rows_(v2Sheet_(ss,'Cash Book'),12).length;
+    const initialPhasedLookup=v2OwnerApi({action:'dispatchLookup',soNo:partialCode});
+    must(initialPhasedLookup.ok&&initialPhasedLookup.items.length===2&&
+      initialPhasedLookup.items.find(x=>x.itemCode==='TEST-PILLOW').notes==='70x50 cm',
+      'multi-item order with specifications available to dispatch');
+    must(v2OwnerApi({action:'dispatchChoices'}).orders.some(o=>o.no===partialCode&&o.remainingLines===2),
+      'new phased SO appears in dropdown with both outstanding items');
+    const shipOne={action:'dispatchConfirm',requestId:'partial-dispatch-1',staffId:'OWNER',
+      soNo:partialCode,sjNo:'SJ-PILOT-PARTIAL-A',itemCode:'TEST-PILLOW',qty:1};
+    const partOne=v2OwnerApi(shipOne);
+    must(partOne.ok&&partOne.soRemaining===1,'first partial shipment leaves one pillow outstanding');
+    must(v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'))===beforePhasedStockPillow-1,
+      'first dispatch deducted exactly one pillow');
+    let phasedInvoice=v2OwnerApi({action:'invoiceSnapshot'});
+    must(phasedInvoice.ok&&!phasedInvoice.invoices.some(i=>i.soNo===partialCode),
+      'no invoice after first partial shipment');
+    const afterPartOne=v2OwnerApi({action:'dispatchLookup',soNo:partialCode});
+    must(afterPartOne.ok&&afterPartOne.items.find(i=>i.itemCode==='TEST-PILLOW').remaining===1&&
+      afterPartOne.items.find(i=>i.itemCode==='TEST-BOLSTER').remaining===1,
+      'SO retains correct remaining quantities after first shipment');
+    must(v2OwnerApi({action:'dispatchChoices'}).orders.some(o=>o.no===partialCode&&o.remainingLines===2),
+      'partially shipped SO stays in dropdown');
+    const replayOne=v2OwnerApi(shipOne);
+    must(replayOne.ok&&replayOne.duplicate&&
+      v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'))===beforePhasedStockPillow-1,
+      'first dispatch replay does not reduce stock twice');
+    const shipTwo={action:'dispatchConfirm',requestId:'partial-dispatch-2',staffId:'OWNER',
+      soNo:partialCode,sjNo:'SJ-PILOT-PARTIAL-B',itemCode:'TEST-BOLSTER',qty:1};
+    const partTwo=v2OwnerApi(shipTwo);
+    must(partTwo.ok&&partTwo.soRemaining===0&&
+      v2Stock_(ss,v2FindItem_(ss,'TEST-BOLSTER'))===beforePhasedStockBolster-1,
+      'second shipment fully delivers bolster without closing entire order');
+    phasedInvoice=v2OwnerApi({action:'invoiceSnapshot'});
+    must(!phasedInvoice.invoices.some(i=>i.soNo===partialCode),
+      'no invoice while one other SO item is still outstanding');
+    must(v2OwnerApi({action:'dispatchChoices'}).orders.some(o=>o.no===partialCode&&o.remainingLines===1),
+      'dropdown continues to show SO with one unfinished line');
+    const shipThree={action:'dispatchConfirm',requestId:'partial-dispatch-3',staffId:'OWNER',
+      soNo:partialCode,sjNo:'SJ-PILOT-PARTIAL-C',itemCode:'TEST-PILLOW',qty:1};
+    const finalPart=v2OwnerApi(shipThree);
+    must(finalPart.ok&&finalPart.soRemaining===0&&
+      v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'))===beforePhasedStockPillow-2,
+      'last unit deducts stock once and closes remaining SO balance');
+    phasedInvoice=v2OwnerApi({action:'invoiceSnapshot'});
+    const invoicesForPhased=phasedInvoice.invoices.filter(i=>i.soNo===partialCode);
+    must(invoicesForPhased.length===1&&invoicesForPhased[0].grandTotal===325000&&
+      invoicesForPhased[0].dueNow===325000&&invoicesForPhased[0].lines.length===2&&
+      !invoicesForPhased[0].requiresReview,
+      'one final full-order invoice of Rp325000, containing both items, no review warning');
+    const invoicedId=invoicesForPhased[0].id;
+    must(v2Rows_(v2Sheet_(ss,'Invoice Lines'),11).filter(r=>String(r[1])===invoicedId).length===2,
+      'exactly two line records for multi-item invoice');
+    must(!v2OwnerApi({action:'dispatchChoices'}).orders.some(o=>o.no===partialCode),
+      'fully dispatched phased SO disappears from picker');
+    const finalReplay=v2OwnerApi(shipThree);
+    must(finalReplay.ok&&finalReplay.duplicate,
+      'final dispatch retry recognized from original request');
+    const afterReplayInvoices=v2OwnerApi({action:'invoiceSnapshot'}).invoices.filter(i=>i.soNo===partialCode);
+    must(afterReplayInvoices.length===1&&
+      v2Rows_(v2Sheet_(ss,'Invoice Lines'),11).filter(r=>String(r[1])===invoicedId).length===2&&
+      v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW'))===beforePhasedStockPillow-2,
+      'final dispatch retry adds no duplicate stock or invoice lines');
+    const excessive=v2OwnerApi({action:'dispatchConfirm',requestId:'partial-over-dispatch',staffId:'OWNER',
+      soNo:partialCode,sjNo:'SJ-PILOT-PARTIAL-D',itemCode:'TEST-PILLOW',qty:1});
+    must(!excessive.ok&&/Quantity exceeds/.test(excessive.message),
+      'order blocks shipment beyond remaining physical units');
+    must(v2Rows_(v2Sheet_(ss,'Cash Book'),12).length===beforePhasedCash,
+      'shipment and invoicing do not create customer payment or Cash Book transactions');
+    inv=v2OwnerApi({action:'invoiceSnapshot'});
+    must(inv.invoices.length===3,'phased test adds exactly one invoice');
     must(v2Sheet_(ss,'Purchasing').getParent().getId()===V2_SPLIT_BOOK_IDS.purchasing,'purchase routing');
     must(v2Sheet_(ss,'Cash Book').getParent().getId()===V2_SPLIT_BOOK_IDS.finance,'cash routing');
     must(v2Sheet_(ss,'Dispatches').getParent().getId()===V2_SPLIT_BOOK_IDS.sales,'dispatch routing');
@@ -177,7 +262,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
