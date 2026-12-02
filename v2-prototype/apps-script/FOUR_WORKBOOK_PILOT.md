@@ -66,6 +66,66 @@ node v2-prototype/apps-script/four-workbook-pilot.test.mjs
 The tests are a prerequisite—not a substitute—for the Apps Script
 browser-to-Sheet validation in the separate pilot project.
 
+## 2026-12-02 — Sales Order usability changes (pending Apps Script rollout)
+
+**Source-only patch.** The owner reported three live-screen usability issues:
+the quantity stepper is too narrow, recording a DP requires a separate
+screen, and signed adjustments have no dedicated reason field.
+
+Changed in the *isolated pilot GitHub branch*:
+
+- `PADOVA_V2_Sales_Orders_Staging.html` — wide, direct-entry quantity field
+  without little +/- controls. Adjustment type is now selected from
+  **No adjustment / Discount / Extra charge**, followed by a positive amount
+  and a dedicated explanation; item specifications remain separate.
+- The SO form also offers **Payment received with this order (optional)**.
+  This is for money **already received**, not a promised deposit.
+  It asks for amount, bank/cash account, method, received date, and
+  optional reference, then records **one** SO and **one separately linked**
+  payment plus its Cash Book entry. The payment type is derived as DP or FULL.
+  An interrupted payment does NOT cause a second SO: a saved session step
+  reuses the same payment request ID on retry, and the app explicitly says
+  whether SO saved but payment remains uncertain.
+- `PADOVA_V2_Inventory_Staging.gs` — SO Lines column K
+  `Adjustment Reason`; validates reasons for new nonzero adjustments,
+  preserves old adjustment notes/records and accepts valid legacy request
+  retries without duplicated SOs.
+- `PADOVA_V2_Invoices_Staging.gs` — changes to item notes or adjustment
+  reasons after invoicing are detected for owner review.
+- The native **pilot Sales workbook** `SO Lines!K1` has already been set to
+  `Adjustment Reason`. No existing transaction rows were rewritten.
+- Product-selector warning: selecting `Bantal Classic — DEMO` and entering
+  `KASUR REBONDED` in notes does **not** create a mattress order; dispatch
+  will deduct the selected pillow item. Add valid mattress product records
+  to the pilot Item Master before shadow testing such orders.
+
+**Tests performed:** existing 4-workbook in-memory regression suite
+passes including adjustment-reason persistence and validation. The edited
+SO page passes JavaScript syntax validation. A mocked browser-side test
+confirmed one SO save, failed first payment, reattempted payment with the
+same request ID and no second SO save. These tests do NOT prove that the
+updated UI is live or that the new UI has yet been exercised against actual
+Google Sheets.
+
+**Deployment required:** Work must install the latest versions of the
+three changed files above into the *separate four-workbook Apps Script
+project only*, confirm the `SO Lines!K1` header, rerun
+`checkPadovaV2FourWorkbookPilot()`, verify owner diagnostics, and test
+a fictional new order with a discount reason and payment received against
+Sales and Finance workbooks. Include a forced retry simulation; confirm
+one SO, one payment, one cash receipt, no second inventory movement.
+Do not alter live Terminal or the original V2 staging project.
+The current live `/dev` URL is not evidence these *new* source edits have
+been deployed.
+
+**Existing milestone:** The user shared a Work report dated
+2026-12-01 17:28 WIB showing backend-to-real-Sheets pilot transactions
+and a read-only diagnostic with 0 errors, 1 pre-existing fictional
+invoice review item. Staff tablet and individual user forms still require
+hands-on testing.
+
+---
+
 ## Four destinations
 
 | Module | Native workbook |
