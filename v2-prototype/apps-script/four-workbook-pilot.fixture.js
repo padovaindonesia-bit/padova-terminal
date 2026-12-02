@@ -71,6 +71,20 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(purchase.ok,'owner purchase '+purchase.message);
     const so=v2OwnerApi({action:'saveSO',requestId:'so-1',customer:'FAKE CUSTOMER',soNo:'SO-PILOT-01',status:'Confirmed',orderDate:'2026-12-01',paymentTerms:'DP',items:[{itemCode:'TEST-PILLOW',qty:2,price:100000,adjustment:0}],shipping:0,other:0});
     must(so.ok,'SO creation '+so.message);
+    const adjusted=v2OwnerApi({action:'saveSO',requestId:'so-adjust-reason',customer:'FAKE CUSTOMER',
+      soNo:'SO-PILOT-ADJUST',status:'Pending',orderDate:'2026-12-01',
+      items:[{itemCode:'TEST-PILLOW',qty:1,price:800000,adjustment:-50000,
+        adjustmentReason:'Fictional VIP discount',notes:'70x50 cm'}],shipping:0,other:0});
+    must(adjusted.ok,'adjustment with reason accepted '+adjusted.message);
+    const adjustedRecord=adjusted.orders.find(o=>o.no==='SO-PILOT-ADJUST');
+    must(adjustedRecord&&adjustedRecord.items[0].adjustmentReason==='Fictional VIP discount',
+      'adjustment reason persists independently from size/specification note');
+    must(adjustedRecord.grandTotal===750000,'signed discount applied once');
+    const invalid=v2OwnerApi({action:'saveSO',requestId:'so-adjust-missing-reason',customer:'FAKE CUSTOMER',
+      soNo:'SO-PILOT-BAD',status:'Pending',orderDate:'2026-12-01',
+      items:[{itemCode:'TEST-PILLOW',qty:1,price:800000,adjustment:-50000,
+        notes:'70x50 cm'}],shipping:0,other:0});
+    must(!invalid.ok&&/Explain/.test(invalid.message),'new adjustment without a reason rejected');
     const customerReq={action:'receivePayment',requestId:'customer-pay-1',customer:'FAKE CUSTOMER',paymentDate:'2026-12-01',amount:70000,accountId:'DEMO-BANK-A',method:'BANK TRANSFER',paymentType:'DP',allocations:[{soNo:'SO-PILOT-01',amount:70000}]};
     must(v2OwnerApi(customerReq).ok,'customer deposit');
     const dispatchReq={action:'dispatchConfirm',requestId:'dispatch-1',staffId:'OWNER',soNo:'SO-PILOT-01',sjNo:'SJ-PILOT-1',itemCode:'TEST-PILLOW',qty:2};
@@ -139,7 +153,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
