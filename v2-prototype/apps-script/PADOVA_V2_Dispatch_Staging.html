@@ -14,7 +14,7 @@
     label{font-weight:650;display:block;font-size:13px;margin:15px 0 6px}input,select{display:block;width:100%;border:1px solid #b6cbd2;border-radius:8px;background:white;color:#163948;font:inherit;font-size:16px;padding:12px;min-height:46px}
     input:focus,select:focus{outline:2px solid #6bb2c4;outline-offset:1px}button{font:inherit;border:1px solid #a9c0cb;background:#f2f8fa;color:#184357;border-radius:8px;padding:11px 14px;font-weight:700;cursor:pointer;min-height:46px}
     button.primary{background:#17667e;color:#fff;border-color:#17667e}button.warn{background:#9c432d;color:white;border-color:#9c432d}button:disabled{opacity:.48;cursor:not-allowed}
-    .row{display:flex;gap:8px}.row input,.row select{flex:1;min-width:0}.muted{color:#607987;font-size:13px;line-height:1.5}.summary{background:#f1f8fa;border:1px solid #d4e9ec;border-radius:9px;padding:12px;margin-top:12px;font-size:13px;line-height:1.6}
+    .row{display:flex;gap:8px}.row input,.row select{flex:1;min-width:0}.muted{color:#607987;font-size:13px;line-height:1.5}.summary{background:#f1f8fa;border:1px solid #d4e9ec;border-radius:9px;padding:12px;margin-top:12px;font-size:13px;line-height:1.6;white-space:pre-line}
     .qtytools{display:flex;gap:7px;margin-top:7px}.qtytools button{flex:1;padding:8px;min-height:38px}.actions{margin-top:18px}.actions button{width:100%}
     .status{white-space:pre-line;border-radius:9px;padding:12px;margin-top:12px;background:#e4f3e9;color:#175c3d;font-size:13px;display:none}
     .status.bad{background:#fce7e6;color:#8c1f18}.status.caution{background:#fff3d6;color:#7b5110}
@@ -93,7 +93,7 @@
   function enabled(){return OWNER_MODE||Boolean(deviceToken)}
   function blocked(){return busy||Boolean(pending)}
   function renderLock(){
-    for(const id of ['staffId','soFilter','sjNo','qty','evidence','override'])$(id).disabled=blocked();
+    for(const id of ['staffId','soFilter','sjNo','qty','evidence','override'])$(id).disabled=blocked()||(id==='soFilter'&&!enabled());
     $('soNo').disabled=blocked()||!enabled()||!choicesLoaded||!soChoices.length;
     $('refreshSO').disabled=blocked()||!enabled();$('confirmDispatch').disabled=blocked();$('itemCode').disabled=blocked()||!so;
     document.querySelectorAll('[data-step]').forEach(b=>b.disabled=blocked());$('clearQty').disabled=blocked();
@@ -115,27 +115,77 @@
     google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[method](payload);
   })}
   function requireDevice(){if(!enabled())throw Error('Aktifkan token uji terlebih dahulu.')}
+  function forgetSO(){
+    so=null;
+    $('soSummary').hidden=true;$('itemSummary').hidden=true;
+    $('qty').value='';
+    clearOptions($('itemCode'),'Pilih SO terlebih dahulu');
+  }
+  function renderSOChoices(){
+    const term=$('soFilter').value.trim().toLocaleLowerCase('id-ID');
+    const chosen=$('soNo').value;
+    const matches=soChoices.filter(x=>(x.no+' '+x.customer).toLocaleLowerCase('id-ID').includes(term));
+    clearOptions($('soNo'),!choicesLoaded?'Aktifkan perangkat / muat daftar SO':
+      matches.length?'Pilih SO Confirmed':'Tidak ada SO yang cocok');
+    matches.forEach(x=>$('soNo').appendChild(makeOption(x.no,
+      x.no+' · '+(x.customer||'Pelanggan')+' · '+x.remainingLines+' jenis barang tersisa')));
+    if(matches.some(x=>x.no===chosen))$('soNo').value=chosen;
+    $('soListState').textContent=choicesLoaded
+      ?matches.length+' dari '+soChoices.length+' SO Confirmed dengan barang belum dikirim.'
+      :'Aktifkan perangkat untuk melihat SO Confirmed yang belum selesai.';
+    renderLock();
+  }
+  async function refreshSOChoices(){
+    requireDevice();
+    if(pending)throw Error('Selesaikan transaksi tertunda sebelum memperbarui daftar SO.');
+    busy=true;renderLock();
+    try{
+      const data=await rpc({action:'dispatchChoices'});
+      if(!data?.ok)throw Error(data?.message||'Gagal mengambil daftar SO');
+      soChoices=data.orders||[];choicesLoaded=true;
+      if(so&&!soChoices.some(x=>x.no===so.so.no))forgetSO();
+      renderSOChoices();
+    }catch(e){
+      soChoices=[];choicesLoaded=false;forgetSO();renderSOChoices();
+      if(!OWNER_MODE&&/Device not authorized/i.test(String(e.message||e))){
+        deviceToken='';$('deviceState').textContent='Token tidak valid. Masukkan kembali.';
+      }
+      message('status','Daftar SO gagal dimuat: '+(e.message||String(e)),true);
+    }finally{busy=false;renderLock()}
+  }
   function selected(){return so?.items.find(x=>x.itemCode===$('itemCode').value)}
   function renderItem(){
     const x=selected();$('itemSummary').hidden=!x;
-    if(x)$('itemSummary').textContent=`Pesanan: ${x.ordered} ${x.unit} · Sudah keluar: ${x.shipped} · Sisa SO: ${x.remaining} · Stok fisik: ${x.onHand} · Bisa keluar tanpa override: ${x.dispatchable}`;
+    if(x)$('itemSummary').textContent=(x.notes?'Spesifikasi pesanan: '+x.notes+'\n':'')+
+      `Pesanan: ${x.ordered} ${x.unit} · Sudah keluar: ${x.shipped} · Sisa SO: ${x.remaining} · Stok fisik: ${x.onHand} · Bisa keluar tanpa override: ${x.dispatchable}`;
   }
   async function findSO(){
+    forgetSO();
+    const number=$('soNo').value.trim();
+    if(!number){renderLock();return}
     try{
       requireDevice();if(pending)throw Error('Selesaikan transaksi tertunda terlebih dahulu.');
-      const number=$('soNo').value.trim();if(!number)throw Error('Masukkan nomor SO.');
-      busy=true;renderLock();const data=await rpc({action:'dispatchLookup',soNo:number});
+      busy=true;renderLock();
+      const data=await rpc({action:'dispatchLookup',soNo:number});
       if(!data?.ok)throw Error(data?.message||'Sales Order tidak ditemukan');
-      so=data;$('soSummary').hidden=false;$('soSummary').textContent=`${data.so.no} · ${data.so.customer||'Pelanggan'} · Status: ${data.so.status}`;
-      clearOptions($('itemCode'),'Pilih barang');data.items.forEach(x=>$('itemCode').appendChild(makeOption(x.itemCode,`${x.itemName} · sisa ${x.remaining} ${x.unit}`)));
-      if(data.items.length===1)$('itemCode').value=data.items[0].itemCode;
-      renderItem();message('status',data.so.status==='CONFIRMED'?'SO ditemukan. Isi nomor Surat Jalan dan jumlah yang benar.':'SO belum Confirmed; tidak bisa dispatch.',false,data.so.status!=='CONFIRMED');
-    }catch(e){so=null;$('soSummary').hidden=true;$('itemSummary').hidden=true;clearOptions($('itemCode'),'Cari SO terlebih dahulu');message('status',e.message||String(e),true)}
+      if(data.so.no!==number||data.so.status!=='CONFIRMED')throw Error('SO tidak dapat dikirim. Refresh daftar.');
+      so=data;$('soSummary').hidden=false;
+      $('soSummary').textContent=`${data.so.no} · ${data.so.customer||'Pelanggan'} · Status: ${data.so.status}`;
+      const open=data.items.filter(x=>x.remaining>0);
+      clearOptions($('itemCode'),open.length===1?'Barang dari SO':open.length?'Pilih barang yang akan dikirim':'Semua barang sudah dikirim');
+      open.forEach(x=>$('itemCode').appendChild(makeOption(x.itemCode,
+        `${x.itemName}${x.notes?' · '+x.notes:''} · sisa ${x.remaining} ${x.unit}`)));
+      if(open.length===1)$('itemCode').value=open[0].itemCode;
+      renderItem();
+      message('status',open.length===1?'SO & barang terisi otomatis. Periksa spesifikasi, Surat Jalan, dan jumlah keluar.':
+        'SO ditemukan. Pilih salah satu barang yang belum dikirim.',false,!open.length);
+    }catch(e){forgetSO();message('status',e.message||String(e),true)}
     finally{busy=false;renderLock()}
   }
   function clearForm(){
-    so=null;for(const id of ['staffId','soNo','sjNo','qty','evidence'])$(id).value='';$('override').checked=false;
-    $('soSummary').hidden=true;$('itemSummary').hidden=true;clearOptions($('itemCode'),'Cari SO terlebih dahulu');renderLock();
+    forgetSO();
+    for(const id of ['staffId','soFilter','soNo','sjNo','qty','evidence'])$(id).value='';
+    $('override').checked=false;renderSOChoices();renderLock();
   }
   async function sendPending(){
     if(!pending)return;
@@ -144,6 +194,7 @@
       if(!r?.ok)throw Error(r?.message||'Gagal menyimpan pengiriman');
       const msg=`Tersimpan: SJ ${pending.sjNo} · ${pending.qty} ${pending.unit} keluar. Stok fisik kini ${r.stockAfter}; sisa SO ${r.soRemaining}. ${r.duplicate?'ID lama dikenali, stok tidak dihitung dua kali. ':''}Siap untuk transaksi berikutnya.`;
       pending=null;sessionStorage.removeItem(PENDING_KEY);clearForm();message('status',msg);
+      await refreshSOChoices();
       if(OWNER_MODE)await refreshOwner();
     }catch(e){message('status',`Belum pasti tersimpan: ${e.message||String(e)}. Tekan COBA LAGI memakai ID transaksi yang sama.`,false,true)}
     finally{busy=false;showPending()}
@@ -195,15 +246,24 @@
       sessionStorage.setItem(CORRECTION_KEY,JSON.stringify(correctionPending));showCorrectionPending();sendCorrectionPending();
     }catch(e){message('correctionStatus',e.message||String(e),true)}
   }
-  $('activate').onclick=()=>{deviceToken=$('deviceToken').value.trim();$('deviceToken').value='';$('deviceState').textContent=deviceToken?'Token aktif untuk halaman ini.':'Belum aktif';message('status',deviceToken?'Perangkat uji siap.':'Masukkan token uji.',!deviceToken);renderLock()};
-  $('findSO').onclick=findSO;$('soNo').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();findSO()}});
+  $('activate').onclick=()=>{
+    deviceToken=$('deviceToken').value.trim();$('deviceToken').value='';
+    forgetSO();soChoices=[];choicesLoaded=false;renderSOChoices();
+    $('deviceState').textContent=deviceToken?'Memeriksa token...':'Belum aktif';
+    if(deviceToken)refreshSOChoices();else message('status','Masukkan token uji.',true);
+    renderLock();
+  };
+  $('refreshSO').onclick=()=>refreshSOChoices().catch(e=>message('status',e.message||String(e),true));
+  $('soFilter').addEventListener('input',()=>{forgetSO();renderSOChoices()});
+  $('soNo').addEventListener('change',findSO);
   $('itemCode').onchange=renderItem;$('confirmDispatch').onclick=submit;
   $('qty').addEventListener('focus',e=>e.target.select());
   document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const qty=Math.max(0,(Number($('qty').value)||0)+Number(b.dataset.step));$('qty').value=qty||'';$('qty').focus()});
   $('clearQty').onclick=()=>{$('qty').value='';$('qty').focus()};
   $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!pending)return;if(!confirm('Batalkan pending? Pastikan dulu apakah pengiriman sudah dicatat.'))return;pending=null;sessionStorage.removeItem(PENDING_KEY);clearForm();showPending();message('status','Pending dibatalkan. Periksa Dispatches sebelum memasukkan ulang.',false,true)};
   $('refreshOwner').onclick=()=>refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true));$('correct').onclick=correct;$('retryCorrection').onclick=sendCorrectionPending;
-  if(OWNER_MODE)refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true));
+  renderSOChoices();
+  if(OWNER_MODE){refreshSOChoices();refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true))}
   if(pending)message('status','Ada pengiriman pending. Aktifkan perangkat dan tekan COBA LAGI.',false,true);
   if(OWNER_MODE&&correctionPending)message('correctionStatus','Ada koreksi pending. Tekan COBA LAGI KOREKSI dengan ID yang sama.',false,true);
   showPending();showCorrectionPending();
