@@ -93,7 +93,11 @@
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const money=n=>'Rp'+(Number(n)||0).toLocaleString('id-ID',{maximumFractionDigits:2});
     let state={items:[],orders:[],suggestedNo:''},accounts=[],editId='',revision=0,lines=[],busy=false,pending=null;
-    try{pending=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch{pending=null}
+    try{
+      pending=JSON.parse(sessionStorage.getItem(KEY)||'null');
+      // Support a retry left by the previous version of the pilot page.
+      if(pending&&pending.action==='saveSO')pending={order:pending,payment:null,phase:'so'};
+    }catch{pending=null}
     function rpc(body){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body))}
     function notify(txt,kind='ok'){$('statusMessage').textContent=txt;$('statusMessage').className='status'+(kind==='ok'?'':' '+kind)}
     function newLine(data={}){
@@ -115,18 +119,141 @@
       card.innerHTML=`<div class="linehead"><h3>Item ${i+1}${line.shipped?' · '+line.shipped+' already dispatched':''}</h3><button data-remove="${i}" type="button" ${line.shipped?'disabled title="Already dispatched"':''}>REMOVE</button></div><div class="cells"><div><label>Product</label><select data-field="itemCode" data-index="${i}"><option value="">Choose finished goods</option>${state.items.map(x=>`<option value="${esc(x.code)}" ${x.code===line.itemCode?'selected':''}>${esc(x.name)} · ${esc(x.unit)}</option>`).join('')}</select></div><div><label>Quantity</label><input class="qty-input" data-field="qty" data-index="${i}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${esc(line.qty)}"></div><div><label>Unit price (Rp)</label><input data-field="price" data-index="${i}" type="number" inputmode="decimal" min="0" value="${esc(line.price)}"></div></div><div class="adjusts"><div><label>Adjustment</label><select data-field="adjustmentType" data-index="${i}"><option value="none" ${line.adjustmentType==="none"?"selected":""}>No adjustment</option><option value="discount" ${line.adjustmentType==="discount"?"selected":""}>Discount (−)</option><option value="extra" ${line.adjustmentType==="extra"?"selected":""}>Extra charge (+)</option></select></div><div class="${line.adjustmentType==="none"?"hidden-adjust":""}"><label>Amount (Rp)</label><input data-field="adjustmentAmount" data-index="${i}" type="number" min="0" step="1" inputmode="numeric" value="${esc(line.adjustmentAmount)}" placeholder="0"></div><div class="${line.adjustmentType==="none"?"hidden-adjust":""}"><label>Reason for adjustment</label><input data-field="adjustmentReason" data-index="${i}" maxlength="160" value="${esc(line.adjustmentReason)}" placeholder="e.g. customer discount"></div></div><label>Item note (optional)</label><input data-field="notes" data-index="${i}" value="${esc(line.notes)}" placeholder="Size, specifications, etc.">`;
       root.appendChild(card);
     });sum()}
-    function busyState(){const locked=busy||!!pending;document.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=locked);document.querySelectorAll('#lines button').forEach(b=>b.disabled=locked||b.hasAttribute('title'));document.querySelectorAll('#history button').forEach(b=>b.disabled=locked);for(const id of ['addLine','save','new','refresh'])$(id).disabled=locked;$('retry').disabled=busy;$('discard').disabled=busy;$('pending').classList.toggle('hidden',!pending)}
-    function reset(){editId='';revision=0;for(const id of ['customer','notes'])$(id).value='';$('soNo').value=state.suggestedNo||'';$('soNo').disabled=false;$('status').value='Pending';const now=new Date();$('orderDate').value=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');$('shipping').value=0;$('other').value=0;$('paymentTerms').value='';lines=[newLine()];$('heading').textContent='New Sales Order';$('save').textContent='SAVE SALES ORDER';renderLines();busyState()}
-    function edit(id){if(pending)return;const o=state.orders.find(x=>x.id===id);if(!o)return;editId=o.id;revision=o.revision;$('soNo').value=o.no;$('status').value=o.status.charAt(0)+o.status.slice(1).toLowerCase();$('customer').value=o.customer;$('orderDate').value=o.date;$('notes').value=o.notes;$('shipping').value=o.shipping;$('other').value=o.other;$('paymentTerms').value=o.paymentTerms?o.paymentTerms.toUpperCase()==='FULL'?'Full':'DP':'';lines=o.items.map(newLine);$('heading').textContent='Edit '+o.no+' · revision '+o.revision;$('save').textContent='SAVE CHANGES';renderLines();busyState();$('soNo').disabled=true;window.scrollTo({top:0,behavior:'smooth'})}
-    function history(){const q=$('search').value.trim().toUpperCase();const el=$('history');el.replaceChildren();const orders=state.orders.filter(o=>(o.no+' '+o.customer).toUpperCase().includes(q));orders.slice(0,45).forEach(o=>{const box=document.createElement('div');box.className='order';const text=document.createElement('div');text.innerHTML=`<strong>${esc(o.no)} <span class="pill ${o.status.toLowerCase()}">${esc(o.status)}</span></strong><small>${esc(o.customer)} · ${o.items.length} items · ${money(o.grandTotal)}</small>`;const btn=document.createElement('button');btn.textContent='EDIT';btn.disabled=!!pending||busy;btn.onclick=()=>edit(o.id);box.append(text,btn);el.appendChild(box)});if(!orders.length)el.textContent='No Sales Orders found.'}
-    async function refresh(){try{busy=true;busyState();const r=await rpc({action:'soSnapshot'});if(!r?.ok)throw Error(r?.message||'Cannot load SO data');state=r;history();if(!editId&&!pending)reset();notify('SO data loaded. Use the form to create or edit a test order.')}catch(e){notify(e.message||String(e),'bad')}finally{busy=false;busyState()}}
-    function payload(){const no=$('soNo').value.trim(),customer=$('customer').value.trim(),status=$('status').value;if(!no||!customer)throw Error('SO number and customer required.');if(!lines.length)throw Error('Add an item.');
-      const items=lines.map(l=>({itemCode:l.itemCode,qty:Number(l.qty),price:l.price===''?'':Number(l.price),adjustment:Number(l.adjustment)||0,notes:l.notes}));
-      if(items.some(l=>!l.itemCode||!Number.isInteger(l.qty)||l.qty<=0||l.price===''||l.price<0))throw Error('Choose each product and enter a whole quantity and unit price (0 is allowed).');
-      if(new Set(items.map(l=>l.itemCode)).size!==items.length)throw Error('One line per product; combine duplicate quantities.');
-      return {action:'saveSO',requestId:crypto.randomUUID(),soId:editId,expectedRevision:revision,soNo:no,customer,status,orderDate:$('orderDate').value,notes:$('notes').value,shipping:$('shipping').value,other:$('other').value,paymentTerms:$('paymentTerms').value,items};
+    function busyState(){
+      const locked=busy||!!pending;
+      document.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=locked);
+      document.querySelectorAll('#lines button').forEach(b=>b.disabled=locked||b.hasAttribute('title'));
+      document.querySelectorAll('#history button').forEach(b=>b.disabled=locked);
+      for(const id of ['addLine','save','new','refresh'])$(id).disabled=locked;
+      $('retry').disabled=busy;$('discard').disabled=busy;
+      $('pending').classList.toggle('hidden',!pending);
+      $('pendingTitle').textContent=pending?.phase==='payment'
+        ?'SO saved. Payment still awaiting confirmation.'
+        :'Save confirmation uncertain.';
     }
-    async function sendPending(){if(!pending)return;try{busy=true;busyState();const r=await rpc(pending);if(!r?.ok)throw Error(r?.message||'Save failed');const number=pending.soNo;pending=null;sessionStorage.removeItem(KEY);state=r;editId='';history();reset();notify(`${number} saved. No physical stock movement occurred. ${r.duplicate?'Previous request recognised; no duplicate SO.':''}`)}catch(e){notify(`Save result uncertain: ${e.message||String(e)}. Please retry with the same request ID.`, 'warn')}finally{busy=false;busyState();history()}}
+    function reset(){
+      editId='';revision=0;
+      for(const id of ['customer','notes','depositAmount','depositReference'])$(id).value='';
+      $('soNo').value=state.suggestedNo||'';$('soNo').disabled=false;
+      $('status').value='Pending';
+      const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+      $('orderDate').value=today;$('depositDate').value=today;$('depositAccount').value='';$('depositMethod').value='BANK TRANSFER';
+      $('shipping').value=0;$('other').value=0;$('paymentTerms').value='';
+      $('depositArea').classList.remove('hidden');
+      lines=[newLine()];$('heading').textContent='New Sales Order';$('save').textContent='SAVE SALES ORDER';
+      renderLines();busyState();
+    }
+    function edit(id){
+      if(pending)return;
+      const o=state.orders.find(x=>x.id===id);if(!o)return;
+      editId=o.id;revision=o.revision;
+      $('soNo').value=o.no;$('status').value=o.status.charAt(0)+o.status.slice(1).toLowerCase();
+      $('customer').value=o.customer;$('orderDate').value=o.date;$('notes').value=o.notes;
+      $('shipping').value=o.shipping;$('other').value=o.other;
+      $('paymentTerms').value=o.paymentTerms?o.paymentTerms.toUpperCase()==='FULL'?'Full':'DP':'';
+      lines=o.items.map(newLine);
+      $('depositArea').classList.add('hidden');
+      $('heading').textContent='Edit '+o.no+' · revision '+o.revision;
+      $('save').textContent='SAVE CHANGES';renderLines();busyState();$('soNo').disabled=true;
+      window.scrollTo({top:0,behavior:'smooth'});
+    }
+    function history(){const q=$('search').value.trim().toUpperCase();const el=$('history');el.replaceChildren();const orders=state.orders.filter(o=>(o.no+' '+o.customer).toUpperCase().includes(q));orders.slice(0,45).forEach(o=>{const box=document.createElement('div');box.className='order';const text=document.createElement('div');text.innerHTML=`<strong>${esc(o.no)} <span class="pill ${o.status.toLowerCase()}">${esc(o.status)}</span></strong><small>${esc(o.customer)} · ${o.items.length} items · ${money(o.grandTotal)}</small>`;const btn=document.createElement('button');btn.textContent='EDIT';btn.disabled=!!pending||busy;btn.onclick=()=>edit(o.id);box.append(text,btn);el.appendChild(box)});if(!orders.length)el.textContent='No Sales Orders found.'}
+    async function refresh(){
+      try{
+        busy=true;busyState();
+        const r=await rpc({action:'soSnapshot'});
+        if(!r?.ok)throw Error(r?.message||'Cannot load SO data');
+        state=r;
+        try{
+          const p=await rpc({action:'paymentSnapshot'});
+          if(!p?.ok)throw Error(p?.message||'Payment accounts unavailable');
+          accounts=p.accounts||[];
+        }catch(err){
+          accounts=[];
+        }
+        const box=$('depositAccount');
+        box.replaceChildren();
+        const empty=document.createElement('option');empty.value='';empty.textContent=accounts.length?'Choose cash / bank':'No payment accounts available';
+        box.appendChild(empty);
+        accounts.forEach(a=>{const opt=document.createElement('option');opt.value=a.id;opt.textContent=a.name;box.appendChild(opt)});
+        history();if(!editId&&!pending)reset();
+        if(pending)notify('An earlier save requires a retry. Do not submit a new SO or payment.','warn');
+        else notify('SO data loaded. Ready for an order or an order with received payment.');
+      }catch(e){notify(e.message||String(e),'bad')}
+      finally{busy=false;busyState()}
+    }
+    function payload(){
+      const no=$('soNo').value.trim(),customer=$('customer').value.trim(),status=$('status').value;
+      if(!no||!customer)throw Error('SO number and customer are required.');
+      if(!lines.length)throw Error('Add an item.');
+      const items=lines.map(l=>{
+        const amt=l.adjustmentType==='none'?0:Number(l.adjustmentAmount||0);
+        if(!Number.isSafeInteger(amt)||amt<0)throw Error('Adjustment amount must be a positive whole Rupiah value.');
+        const adjustment=l.adjustmentType==='discount'?-amt:l.adjustmentType==='extra'?amt:0;
+        if(adjustment!==0&&!String(l.adjustmentReason||'').trim())throw Error('Please give the reason for the adjustment.');
+        return {itemCode:l.itemCode,qty:Number(l.qty),price:l.price===''?'':Number(l.price),
+          adjustment,adjustmentReason:adjustment===0?'':String(l.adjustmentReason||'').trim(),notes:l.notes};
+      });
+      if(items.some(l=>!l.itemCode||!Number.isSafeInteger(l.qty)||l.qty<=0||l.price===''||l.price<0))
+        throw Error('Choose each product and enter a whole quantity and unit price (0 is allowed).');
+      if(new Set(items.map(l=>l.itemCode)).size!==items.length)
+        throw Error('One line per product; combine duplicate quantities.');
+      const total=items.reduce((n,l)=>n+l.qty*l.price+l.adjustment,0)+(Number($('shipping').value)||0)+(Number($('other').value)||0);
+      if(total<0)throw Error('SO total cannot be negative.');
+      const order={action:'saveSO',requestId:crypto.randomUUID(),soId:editId,
+        expectedRevision:revision,soNo:no,customer,status,orderDate:$('orderDate').value,
+        notes:$('notes').value,shipping:$('shipping').value,other:$('other').value,
+        paymentTerms:$('paymentTerms').value,items};
+      const amountRaw=$('depositAmount').value.trim();
+      let payment=null;
+      if(!editId&&amountRaw!==''){
+        const amount=Number(amountRaw),accountId=$('depositAccount').value;
+        if(!Number.isSafeInteger(amount)||amount<0)throw Error('Received payment must be whole Rupiah.');
+        if(amount>0){
+          if(status==='Cancelled')throw Error('Do not record a deposit for a cancelled Sales Order.');
+          if(amount>total)throw Error('Received payment exceeds this SO total. Record an advance separately.');
+          if(!accountId)throw Error('Select where the payment was received (bank or cash).');
+          if(!$('depositDate').value)throw Error('Enter the date the money was actually received.');
+          payment={action:'receivePayment',requestId:crypto.randomUUID(),customer,
+            paymentDate:$('depositDate').value,amount,accountId,
+            method:$('depositMethod').value,reference:$('depositReference').value.trim(),
+            paymentType:amount===total?'FULL':'DP',
+            allocations:[{soNo:no,amount}]};
+        }
+      }
+      return {order,payment,phase:'so'};
+    }
+    async function sendPending(){
+      if(!pending)return;
+      try{
+        busy=true;busyState();
+        if(pending.phase!=='payment'){
+          const r=await rpc(pending.order);
+          if(!r?.ok)throw Error(r?.message||'Saving SO failed');
+          state=r;
+          pending.phase='payment';sessionStorage.setItem(KEY,JSON.stringify(pending));
+        }
+        if(pending.payment){
+          const p=await rpc(pending.payment);
+          if(!p?.ok)throw Error(p?.message||'Recording received payment failed');
+        }
+        const number=pending.order.soNo,hadPayment=!!pending.payment;
+        pending=null;sessionStorage.removeItem(KEY);editId='';
+        try{
+          const latest=await rpc({action:'soSnapshot'});
+          if(latest?.ok)state=latest;
+        }catch(e){/* Saving succeeded; list refresh is optional. */}
+        history();reset();
+        notify(number+(hadPayment?' and the received payment were recorded.':' was saved.')+
+          ' No physical stock movement occurred.');
+      }catch(e){
+        notify(pending?.phase==='payment'
+          ?'SO is saved, but payment confirmation is uncertain: '+(e.message||String(e))+
+            '. Use RETRY PENDING STEP. Do not enter the payment separately.'
+          :'SO save is uncertain: '+(e.message||String(e))+
+            '. Use RETRY PENDING STEP with the same request ID.','warn');
+      }finally{busy=false;busyState();history()}
+    }
     $('lines').addEventListener('input',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(!f||!lines[i])return;lines[i][f]=e.target.value;sum()});
     $('lines').addEventListener('change',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(f&&lines[i]){lines[i][f]=e.target.value;sum()}});
     $('lines').addEventListener('click',e=>{const i=Number(e.target.dataset.index);if(e.target.dataset.step&&lines[i]){lines[i].qty=Math.max(1,(Number(lines[i].qty)||0)+Number(e.target.dataset.step));renderLines()}if(e.target.dataset.remove!==undefined&&lines[i]&&!lines[i].shipped){lines.splice(i,1);renderLines()}});
