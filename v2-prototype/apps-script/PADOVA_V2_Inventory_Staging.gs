@@ -94,6 +94,17 @@ function v2ProvisionStagingDevice_() {
 }
 
 function doGet(e) {
+  // Pilot-only owner entry point: the bare /dev URL now opens one dashboard
+  // instead of returning JSON. Keep an explicit read-only status endpoint.
+  if(!e||!e.parameter||!e.parameter.ui||e.parameter.ui==='home'){
+    v2AuthorizeOwner_();
+    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Pilot_Home_Staging')
+      .setTitle('PADOVA V2 — Owner Home (Pilot Only)');
+  }
+  if(e.parameter.ui==='status'){
+    v2AuthorizeOwner_();
+    return v2Json_({ok:true,app:'PADOVA V2 four-workbook pilot',status:'test-only'});
+  }
   // /dev is a private, editor-only test deployment. The versioned /exec
   // deployment is also restricted to the owner. Never use this with live data.
   if(e&&e.parameter&&e.parameter.ui==='staff'){
