@@ -254,14 +254,42 @@
             '. Use RETRY PENDING STEP with the same request ID.','warn');
       }finally{busy=false;busyState();history()}
     }
-    $('lines').addEventListener('input',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(!f||!lines[i])return;lines[i][f]=e.target.value;sum()});
-    $('lines').addEventListener('change',e=>{const i=Number(e.target.dataset.index),f=e.target.dataset.field;if(f&&lines[i]){lines[i][f]=e.target.value;sum()}});
-    $('lines').addEventListener('click',e=>{const i=Number(e.target.dataset.index);if(e.target.dataset.step&&lines[i]){lines[i].qty=Math.max(1,(Number(lines[i].qty)||0)+Number(e.target.dataset.step));renderLines()}if(e.target.dataset.remove!==undefined&&lines[i]&&!lines[i].shipped){lines.splice(i,1);renderLines()}});
-    $('shipping').addEventListener('input',sum);$('other').addEventListener('input',sum);$('search').addEventListener('input',history);
+    $('lines').addEventListener('input',e=>{
+      const i=Number(e.target.dataset.index),f=e.target.dataset.field;
+      if(!f||!lines[i])return;
+      lines[i][f]=e.target.value;
+      if(f==='adjustmentAmount')updateAdjustment(lines[i]);
+      sum();
+    });
+    function updateAdjustment(line){
+      const amount=Number(line.adjustmentAmount)||0;
+      line.adjustment=line.adjustmentType==='discount'?-amount:line.adjustmentType==='extra'?amount:0;
+    }
+    $('lines').addEventListener('change',e=>{
+      const i=Number(e.target.dataset.index),f=e.target.dataset.field;
+      if(!f||!lines[i])return;
+      lines[i][f]=e.target.value;
+      if(f==='adjustmentType'){
+        if(lines[i].adjustmentType==='none'){lines[i].adjustmentAmount='';lines[i].adjustmentReason=''}
+        updateAdjustment(lines[i]);renderLines();
+      }else{if(f==='adjustmentAmount')updateAdjustment(lines[i]);sum()}
+    });
+    $('lines').addEventListener('click',e=>{
+      const i=Number(e.target.dataset.index);
+      if(e.target.dataset.remove!==undefined&&lines[i]&&!lines[i].shipped){
+        lines.splice(i,1);renderLines();
+      }
+    });
+    $('shipping').addEventListener('input',sum);
+    $('other').addEventListener('input',sum);
+    $('depositAmount').addEventListener('input',sum);
+    $('search').addEventListener('input',history);
     $('addLine').onclick=()=>{lines.push(newLine());renderLines()};$('new').onclick=()=>{reset();notify('Ready for a new SO.')};$('save').onclick=()=>{try{if(pending)throw Error('Resolve pending save first.');pending=payload();sessionStorage.setItem(KEY,JSON.stringify(pending));busyState();sendPending()}catch(e){notify(e.message||String(e),'bad')}};
-    $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm('Check the SO list first. Discard pending save?'))return;pending=null;sessionStorage.removeItem(KEY);busyState();notify('Pending save discarded. Refresh before submitting again.','warn')};
+    $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm(pending?.phase==='payment'?'The SO is saved. Discarding now will NOT cancel it or confirm its payment. Have you reconciled the payment first?':'Check the SO list first. Discard pending save?'))return;pending=null;sessionStorage.removeItem(KEY);busyState();notify('Pending save discarded. Refresh before submitting again.','warn')};
     $('refresh').onclick=refresh;
-    if(pending)notify('A previous save may have succeeded. Use RETRY SAVE to check with the same request ID.','warn');
+    if(pending)notify(pending.phase==='payment'
+      ?'SO saved, but payment still awaits confirmation. Retry the payment; do not add it again.'
+      :'A previous SO save may have succeeded. Retry using the same request ID.','warn');
     busyState();refresh();
   })();
   </script>
