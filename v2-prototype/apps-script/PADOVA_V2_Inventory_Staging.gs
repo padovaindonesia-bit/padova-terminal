@@ -171,6 +171,7 @@ function v2StaffApi(body){
       const stats=v2ItemStats_(ss,item);
       return {ok:true,itemCode:item.itemCode,itemName:item.itemName,itemType:item.itemType,unit:item.unit,stockAfter:stats.stock,todayQty:item.itemType==='FINISHED_GOODS'?stats.todayFinished:stats.todayMaterial};
     }
+    if(body.action==='dispatchChoices')return Object.assign({ok:true},v2DispatchChoices_(v2Open_()));
     if(body.action==='dispatchLookup')return Object.assign({ok:true},v2DispatchLookup_(v2Open_(),body.soNo));
     if(!body.requestId||!body.staffId)throw Error('Request ID and staff ID required');
     if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(String(body.requestId))){
@@ -581,6 +582,36 @@ function v2Reservations_(ss,all){
   });
   return {total,bySO};
 }
+/**
+ * Price-free dispatch picker, safe for token-authorized staff.
+ * Lists only confirmed SOs with at least one undelivered line.
+ * The dispatch write independently verifies SO, item and stock.
+ */
+function v2DispatchChoices_(ss){
+  const all=v2AllDispatchStats_(ss);
+  const bySO=new Map(),shipped=new Map();
+  v2SOLineRows_(ss).filter(r=>v2Ref_(r[8])!=='REMOVED').forEach(function(r){
+    const id=String(r[1]);
+    if(!bySO.has(id))bySO.set(id,[]);
+    bySO.get(id).push(r);
+  });
+  all.dispatches.forEach(function(d){
+    const key=d.soId+'|'+v2Code_(d.itemCode);
+    shipped.set(key,(shipped.get(key)||0)+Number(d.net||0));
+  });
+  const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),6)
+    .filter(r=>v2Ref_(r[2])==='CONFIRMED')
+    .map(function(r){
+      const id=String(r[0]);
+      const remaining=(bySO.get(id)||[]).map(l=>Number(l[3]||0)-(shipped.get(id+'|'+v2Code_(l[2]))||0));
+      return {no:String(r[1]),customer:String(r[3]||''),
+        remainingLines:remaining.filter(q=>q>0).length,
+        remainingQty:remaining.reduce((n,q)=>n+Math.max(0,q),0)};
+    })
+    .filter(o=>o.no&&o.remainingLines>0)
+    .reverse();
+  return {orders};
+}
 function v2DispatchLookup_(ss,soNo){
   const so=v2SO_(ss,soNo),all=v2AllDispatchStats_(ss),reservation=v2Reservations_(ss,all);
   const lines=v2SOActiveLines_(ss,so.id);
@@ -677,6 +708,7 @@ function v2OwnerApi(body){
     if(!body||typeof body!=='object')throw Error('Invalid owner request');
     if(body.action==='snapshot')return Object.assign({ok:true},v2OwnerData_(v2Open_()));
     if(body.action==='savePurchase')return v2SavePurchase_(body);
+    if(body.action==='dispatchChoices')return Object.assign({ok:true},v2DispatchChoices_(v2Open_()));
     if(body.action==='dispatchLookup')return Object.assign({ok:true},v2DispatchLookup_(v2Open_(),body.soNo));
     if(body.action==='dispatchSnapshot')return Object.assign({ok:true},v2DispatchSnapshot_(v2Open_()));
     if(body.action==='dispatchConfirm')return Object.assign({ok:true},v2Dispatch_(body,true));
