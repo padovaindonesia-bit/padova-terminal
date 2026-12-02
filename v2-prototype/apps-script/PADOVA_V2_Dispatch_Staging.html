@@ -14,7 +14,7 @@
     label{font-weight:650;display:block;font-size:13px;margin:15px 0 6px}input,select{display:block;width:100%;border:1px solid #b6cbd2;border-radius:8px;background:white;color:#163948;font:inherit;font-size:16px;padding:12px;min-height:46px}
     input:focus,select:focus{outline:2px solid #6bb2c4;outline-offset:1px}button{font:inherit;border:1px solid #a9c0cb;background:#f2f8fa;color:#184357;border-radius:8px;padding:11px 14px;font-weight:700;cursor:pointer;min-height:46px}
     button.primary{background:#17667e;color:#fff;border-color:#17667e}button.warn{background:#9c432d;color:white;border-color:#9c432d}button:disabled{opacity:.48;cursor:not-allowed}
-    .row{display:flex;gap:8px}.row input{flex:1;min-width:0}.muted{color:#607987;font-size:13px;line-height:1.5}.summary{background:#f1f8fa;border:1px solid #d4e9ec;border-radius:9px;padding:12px;margin-top:12px;font-size:13px;line-height:1.6}
+    .row{display:flex;gap:8px}.row input,.row select{flex:1;min-width:0}.muted{color:#607987;font-size:13px;line-height:1.5}.summary{background:#f1f8fa;border:1px solid #d4e9ec;border-radius:9px;padding:12px;margin-top:12px;font-size:13px;line-height:1.6}
     .qtytools{display:flex;gap:7px;margin-top:7px}.qtytools button{flex:1;padding:8px;min-height:38px}.actions{margin-top:18px}.actions button{width:100%}
     .status{white-space:pre-line;border-radius:9px;padding:12px;margin-top:12px;background:#e4f3e9;color:#175c3d;font-size:13px;display:none}
     .status.bad{background:#fce7e6;color:#8c1f18}.status.caution{background:#fff3d6;color:#7b5110}
@@ -42,7 +42,9 @@
     <label for="staffId">Nama / kode petugas</label>
     <input id="staffId" autocomplete="off" placeholder="Nama staf">
     <label for="soNo">Nomor Sales Order</label>
-    <div class="row"><input id="soNo" autocomplete="off" placeholder="Contoh: SO-V2-001"><button id="findSO" type="button">Cari SO</button></div>
+    <input id="soFilter" autocomplete="off" placeholder="Cari nomor SO atau nama pelanggan">
+    <div class="row"><select id="soNo" disabled aria-label="Pilih nomor Sales Order"><option value="">Memuat daftar SO...</option></select><button id="refreshSO" type="button">Refresh</button></div>
+    <p class="hint" id="soListState">Daftar hanya berisi SO Confirmed yang masih memiliki barang belum dikirim.</p>
     <div id="soSummary" class="summary" hidden aria-live="polite"></div>
     <label for="itemCode">Barang</label>
     <select id="itemCode" disabled><option value="">Cari SO terlebih dahulu</option></select>
@@ -81,7 +83,7 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const OWNER_MODE=$('ownerMode').value==='true',PENDING_KEY='padova-v2-dispatch-pending-v1',CORRECTION_KEY='padova-v2-dispatch-correction-pending-v1';
-  let deviceToken='',so=null,busy=false,pending=null,correctionPending=null,ownerData=null;
+  let deviceToken='',so=null,busy=false,pending=null,correctionPending=null,ownerData=null,soChoices=[],choicesLoaded=false;
   try{pending=JSON.parse(sessionStorage.getItem(PENDING_KEY)||'null')}catch{pending=null}
   try{correctionPending=JSON.parse(sessionStorage.getItem(CORRECTION_KEY)||'null')}catch{correctionPending=null}
   $('authCard').hidden=OWNER_MODE;$('ownerPanel').hidden=!OWNER_MODE;$('overrideGroup').hidden=!OWNER_MODE;
@@ -91,8 +93,9 @@
   function enabled(){return OWNER_MODE||Boolean(deviceToken)}
   function blocked(){return busy||Boolean(pending)}
   function renderLock(){
-    for(const id of ['staffId','soNo','sjNo','qty','evidence','override'])$(id).disabled=blocked();
-    $('findSO').disabled=blocked();$('confirmDispatch').disabled=blocked();$('itemCode').disabled=blocked()||!so;
+    for(const id of ['staffId','soFilter','sjNo','qty','evidence','override'])$(id).disabled=blocked();
+    $('soNo').disabled=blocked()||!enabled()||!choicesLoaded||!soChoices.length;
+    $('refreshSO').disabled=blocked()||!enabled();$('confirmDispatch').disabled=blocked();$('itemCode').disabled=blocked()||!so;
     document.querySelectorAll('[data-step]').forEach(b=>b.disabled=blocked());$('clearQty').disabled=blocked();
     $('retry').disabled=busy||!enabled();$('discard').disabled=busy;
   }
