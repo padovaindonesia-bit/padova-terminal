@@ -49,8 +49,8 @@ function v2InvoiceDataFromRow_(ss,row,currentMap,paymentMap){
   const asIssuedPaid=paidAtIssue.reduce((n,p)=>n+Number(p.amount||0),0);
   const current=currentMap.get(String(row[2]));
   // A later SO amendment must never rewrite the issued document silently.
-  const frozen=JSON.stringify({customer:so.customer,shipping:so.shipping,other:so.other,items:(so.items||[]).map(l=>[l.itemCode,l.qty,l.price,l.adjustment,l.itemName,l.unit])});
-  const changed=current?JSON.stringify({customer:current.customer,shipping:current.shipping,other:current.other,items:(current.items||[]).map(l=>[l.itemCode,l.qty,l.price,l.adjustment,l.itemName,l.unit])})!==frozen:true;
+  const frozen=JSON.stringify({customer:so.customer,shipping:so.shipping,other:so.other,items:(so.items||[]).map(l=>[l.itemCode,l.qty,l.price,l.adjustment,l.itemName,l.unit,l.notes||'',l.adjustmentReason||''])});
+  const changed=current?JSON.stringify({customer:current.customer,shipping:current.shipping,other:current.other,items:(current.items||[]).map(l=>[l.itemCode,l.qty,l.price,l.adjustment,l.itemName,l.unit,l.notes||'',l.adjustmentReason||''])})!==frozen:true;
   const dispatchedNow=current?v2InvoiceDelivery_(current):{full:false};
   const fulfillmentReopened=String(row[5])==='AUTO_FINAL_DISPATCH'&&!dispatchedNow.full;
   const grandTotal=Number(so.grandTotal)||0;
