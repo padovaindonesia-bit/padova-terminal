@@ -66,6 +66,52 @@ node v2-prototype/apps-script/four-workbook-pilot.test.mjs
 The tests are a prerequisite—not a substitute—for the Apps Script
 browser-to-Sheet validation in the separate pilot project.
 
+## 2026-12-02 — Dispatch SO picker and item autofill (SOURCE READY; NOT YET DEPLOYED)
+
+Owner tested the dispatch page and requested (1) a dropdown of existing
+Sales Orders instead of typing their numbers manually; and (2) automatic
+population of the ordered item(s).
+
+Changes in **isolated** `padova-v2-four-workbook-pilot` GitHub branch:
+
+- `PADOVA_V2_Inventory_Staging.gs`: new read-only
+  `dispatchChoices` RPC, available through owner-verified and device-token
+  authorized staff APIs. Lists **Confirmed SOs with outstanding items only**;
+  omits prices, totals and other confidential owner financial data.
+  The existing `dispatchLookup` also returns non-financial item notes,
+  including mattress size/specifications, to reduce accidental dispatch.
+- `PADOVA_V2_Dispatch_Staging.html`: free-text SO-number field replaced
+  with a searchable dropdown (search SO number or customer), Refresh
+  button, and on-change automatic lookup. If **exactly one** outstanding
+  item, it is preselected and its specs, remaining quantity, and physical
+  stock are shown. If **multiple**, all pending items appear but the
+  user must choose which product actually leaves Padova; no guessing.
+  After a successful dispatch, the form resets and refreshes the SO list.
+  Owner-only reservation override, receipt/correction retry IDs and
+  physical-stock validation remain unchanged. Staff still needs valid
+  device token and sees no prices.
+- No pilot spreadsheets, live Terminal or original V2 staging were edited.
+
+**Tests passed**: 30 registered workbook checks; in-memory transaction
+regression including choice filters (Pending / fully dispatched excluded,
+Confirmed-with-remaining included) and price-free payload; JavaScript
+syntax; mocked browser selection tests for search/filter, automatic
+one-item selection, the multiple-item safety prompt and custom-spec display.
+
+**To deploy and verify**: use the **separate four-workbook Apps Script
+pilot** editor; update only `PADOVA_V2_Inventory_Staging.gs` and
+`PADOVA_V2_Dispatch_Staging.html` from this branch. Confirm
+`/dev?ui=dispatch-owner` shows the dropdown, works with at least one
+fictional Confirmed SO and one multi-item SO, and neither a Pending nor
+fully shipped SO appears. Verify that staff use cannot list SOs without a
+valid device token, and that no price fields are returned. Run
+`checkPadovaV2FourWorkbookPilot()` plus owner diagnostics; report
+the verified URL. **The current deployed pilot still uses the previous
+dispatch UI until these two files are installed.** This does not establish
+readiness for real operational stock quantities.
+
+---
+
 ## 2026-12-02 — Single-screen owner pilot navigation (SOURCE READY; NOT YET DEPLOYED)
 
 The owner requested a central entry point after discovering that the
