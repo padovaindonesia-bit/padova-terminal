@@ -66,6 +66,53 @@ node v2-prototype/apps-script/four-workbook-pilot.test.mjs
 The tests are a prerequisite—not a substitute—for the Apps Script
 browser-to-Sheet validation in the separate pilot project.
 
+## 2026-12-02 — Single-screen owner pilot navigation (SOURCE READY; NOT YET DEPLOYED)
+
+The owner requested a central entry point after discovering that the
+Sales Order form was the only pilot screen they had been shown.
+
+Source changes committed to this isolated branch only:
+
+- New `PADOVA_V2_Pilot_Home_Staging.html`, with responsive cards linking
+  Sales Orders, Receive Payments, Dispatch/Surat Jalan, Invoices,
+  Purchasing, Supplier Payments/A/P, Staff Stock Terminal,
+  Finance & Expenses, and Owner Diagnostics.
+- The **bare** pilot `/dev` URL and `?ui=home` now open the owner-only
+  homepage. Any old automation checking JSON at bare `/dev` must
+  switch to the explicit owner-only `?ui=status` endpoint.
+- A short "← PADOVA V2 Home" link was added to all eight **owner**
+  modules. The dispatch page shows this link only in owner mode; the
+  staff stock page is **unchanged** and never exposes the owner menu.
+- Dashboard links in this isolated pilot use the known pilot
+  `/dev` base URL:
+  `https://script.google.com/macros/s/AKfycbzWIdGQcBiA9cm2Mx2bwc0eu8JGCquivaGaZ-sH4IvE/dev`.
+  When moving to production later, these links **must** use the production
+  deployment URL, not the fixed pilot URL. No production migration
+  is included here.
+- No tab layout, transaction processing, live Terminal or staging project
+  was changed. Dashboard does not report arbitrary "all healthy" status:
+  it links to the real owner diagnostics.
+
+**Verification performed on GitHub source:** all existing in-memory
+regression tests pass, including owner-only home access,
+bare `/dev` home route, explicit JSON status and unchanged Sales Order
+routing. All nine destination modules resolve to declared `doGet` routes
+(plus the diagnostics shortcut). Web HTML navigation, manual staff sign-in,
+browser history and screen layout have NOT been browser-tested yet.
+
+**Work deployment checklist:** Install the new
+`PADOVA_V2_Pilot_Home_Staging.html` file; update
+`PADOVA_V2_Inventory_Staging.gs` and the eight edited owner HTML files.
+Do not modify `PADOVA_V2_Staff_Staging.html`, the existing V2 staging
+project or live PADOVA Terminal. Use **the same separate four-workbook
+pilot Apps Script project**, run checkPadovaV2FourWorkbookPilot(), open
+the bare `/dev` URL and verify owner login, all Home links, each
+"Back to Home" link, Staff Stock access control, and diagnostics.
+No fictional transaction is required merely to test navigation.
+Report exact deployed /dev URL and any missing screens.
+
+---
+
 ## 2026-12-02 — Sales Order usability changes (pending Apps Script rollout)
 
 **Source-only patch.** The owner reported three live-screen usability issues:
