@@ -61,6 +61,17 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(setupPadovaV2Staging()==='Staging tables ready','init succeeds');
     const pre=checkPadovaV2FourWorkbookPilot();
     must(pre.ok&&pre.checked===30,'all 30 mappings and headers verified: '+JSON.stringify(pre.failures));
+    // The default pilot /dev must now be the owner-only Home, not bare JSON.
+    must(doGet({parameter:{}}).name==='PADOVA_V2_Pilot_Home_Staging','bare /dev opens owner dashboard');
+    must(doGet({parameter:{ui:'home'}}).name==='PADOVA_V2_Pilot_Home_Staging','explicit home route');
+    must(JSON.parse(doGet({parameter:{ui:'status'}}).text).status==='test-only','explicit JSON status route');
+    must(doGet({parameter:{ui:'sales-orders'}}).name==='PADOVA_V2_Sales_Orders_Staging','sales route unchanged');
+    const realOwnerAuth=Session.getActiveUser;
+    Session.getActiveUser=()=>({getEmail:()=> 'not-the-owner@example.invalid'});
+    let accessBlocked=false;
+    try{doGet({parameter:{ui:'home'}})}catch(e){accessBlocked=/Only the Padova owner/.test(String(e.message))}
+    Session.getActiveUser=realOwnerAuth;
+    must(accessBlocked,'owner dashboard denies non-owner email');
     const ss=v2Open_();
     const inventory=v2Sheet_(ss,'Item Master');
     inventory.appendRow(['TEST-PILLOW','Test Pillow','Finished Goods','pcs',0,'YES','']);
@@ -153,7 +164,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
