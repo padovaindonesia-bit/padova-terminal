@@ -6,10 +6,10 @@
 function runPadovaFourWorkbookPilot(sourceCode) {
   const check=(value,label)=>{if(!value)throw Error('FAIL: '+label)};
   const ids={
-    sales:'1scW1W2eiNUsSB_XMyZ7MfSIW38ZTZV-Oy0ghjY-S0NI',
-    inventory:'1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U',
-    purchasing:'1iwK40fRjOoZ4AyMEbc1hiT277R7eVVYqOLfyVrOJfo0',
-    finance:'1rhsql3xnvGtnx3P5SGW9t8Q3CQc-d5J1nJF_5xPfRP8'
+    sales:'1aT3odEHq1JDRCnyRlKRdD1Ely8XNm9OCT4v2jRyXLbQ',
+    inventory:'1PN5xu-6Km6n52WBHMqSf_pkZcYw9fTnynNItHOunmxw',
+    purchasing:'1cHlIsBerI65yNYIDV_S4GflMB8TNwBLq1SDsFWb34PY',
+    finance:'1DhAYfNzXDqyuooarunFK7DZP9jNlDYQy6FLWKW7Q5rw'
   };
   let uuid=0;
   class Sheet {
@@ -66,7 +66,9 @@ function runPadovaFourWorkbookPilot(sourceCode) {
   const Session={getActiveUser:()=>({getEmail:()=> 'padovaindonesia@gmail.com'})};
   const LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
   const PropertiesService={getScriptProperties:()=>({getProperty(){return ''},setProperty(){}})};
+  const ScriptApp={getService:()=>({getUrl:()=> 'https://script.google.com/macros/s/SHADOW_TEST_DEPLOYMENT/exec'})};
   const HtmlService={createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),
+    createTemplateFromFile:name=>({name,evaluate(){return {name,setTitle(){return this}}}}),
     createHtmlOutput:html=>({getAs(){return {setName(n){this.name=n;return this},getName(){return this.name},getBytes(){return [...html].map(x=>x.charCodeAt(0))}}}})};
   const Logger={log(){}};
   const ContentService={createTextOutput:s=>({setMimeType(){return {text:s}}}),MimeType:{JSON:'JSON'}};
