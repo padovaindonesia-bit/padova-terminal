@@ -18,6 +18,9 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     getLastRow(){return this.rows.length}
     appendRow(row){
       if(this.failNext){this.failNext=false;throw Error('INJECTED interruption in '+this.name)}
+      if(this.failAtRow&&this.rows.length+1===this.failAtRow){
+        this.failAtRow=0;throw Error('INJECTED mid-batch interruption in '+this.name)
+      }
       this.rows.push([...row]);
     }
     getRange(r,c,rr=1,cc=1) {const sh=this;return {
@@ -240,6 +243,66 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       'shipment and invoicing do not create customer payment or Cash Book transactions');
     inv=v2OwnerApi({action:'invoiceSnapshot'});
     must(inv.invoices.length===3,'phased test adds exactly one invoice');
+
+    // One Surat Jalan, multiple product lines: interrupted second stock write
+    // must NOT duplicate first item or create an early invoice.
+    const combinedSO=v2OwnerApi({action:'saveSO',requestId:'batch-so-1',
+      soNo:'SO-PILOT-COMBINED-01',customer:'FICTIONAL BATCH CUSTOMER',
+      status:'Confirmed',orderDate:'2026-12-01',
+      items:[{itemCode:'TEST-PILLOW',qty:1,price:50000,adjustment:0,notes:'White'},
+        {itemCode:'TEST-BOLSTER',qty:1,price:75000,adjustment:0,notes:'90x75 cm'}],
+      shipping:3000,other:0});
+    must(combinedSO.ok,'combined-SJ SO created');
+    const beforeCombinedInvoiceCount=v2Rows_(v2Sheet_(ss,'Invoices'),15).length;
+    const beforeCombinedDispatchCount=v2DispatchRows_(ss).length;
+    const beforeCombinedMovementCount=v2Rows_(v2Sheet_(ss,'Stock Movements'),12).length;
+    const beforeCombinedCashCount=v2Rows_(v2Sheet_(ss,'Cash Book'),12).length;
+    const preflightFailure=v2OwnerApi({action:'dispatchBatchConfirm',requestId:'batch-overstock-preflight',
+      soNo:'SO-PILOT-COMBINED-01',sjNo:'SJ-OVERSTOCK-NEVER-SAVED',staffId:'OWNER',
+      items:[{itemCode:'TEST-PILLOW',qty:1},{itemCode:'TEST-BOLSTER',qty:99}]});
+    must(!preflightFailure.ok&&v2DispatchRows_(ss).length===beforeCombinedDispatchCount,
+      'failed preflight writes no dispatch item');
+    const batchReq={action:'dispatchBatchConfirm',requestId:'combined-1',
+      soNo:'SO-PILOT-COMBINED-01',sjNo:'SJ-COMBINED-1',staffId:'OWNER',
+      items:[{itemCode:'TEST-PILLOW',qty:1},{itemCode:'TEST-BOLSTER',qty:1}]};
+    v2Sheet_(ss,'Stock Movements').failAtRow=
+      v2Sheet_(ss,'Stock Movements').getLastRow()+2;
+    const interruptedBatch=v2OwnerApi(batchReq);
+    must(!interruptedBatch.ok&&/INJECTED/.test(interruptedBatch.message),
+      'second-item write failure detected');
+    must(v2Rows_(v2Sheet_(ss,'Invoices'),15).length===beforeCombinedInvoiceCount,
+      'no invoice issued for half-completed batch');
+    must(v2Rows_(v2Sheet_(ss,'Stock Movements'),12).length===beforeCombinedMovementCount+1,
+      'first item is posted exactly once before interruption');
+    const retryCombined=v2OwnerApi(batchReq);
+    must(retryCombined.ok&&retryCombined.items.length===2&&
+      retryCombined.items[0].duplicate&&retryCombined.items[1].duplicate===false&&
+      retryCombined.soRemaining===0,
+      'retry recovers second item without dispatching the first again');
+    must(v2DispatchRows_(ss).length===beforeCombinedDispatchCount+2,
+      'one SJ recorded as two distinct line rows');
+    must(v2Rows_(v2Sheet_(ss,'Stock Movements'),12).length===beforeCombinedMovementCount+2,
+      'one stock movement for each item, no duplicate');
+    const batchInvoices=v2OwnerApi({action:'invoiceSnapshot'}).invoices
+      .filter(i=>i.soNo==='SO-PILOT-COMBINED-01');
+    must(batchInvoices.length===1&&batchInvoices[0].grandTotal===128000&&
+      batchInvoices[0].lines.length===2&&!batchInvoices[0].requiresReview,
+      'one final Rp128000 invoice from multi-item single SJ');
+    must(v2Rows_(v2Sheet_(ss,'Cash Book'),12).length===beforeCombinedCashCount,
+      'multi-item dispatch does not post customer money');
+    const repeatCombined=v2OwnerApi(batchReq);
+    must(repeatCombined.ok&&repeatCombined.duplicate&&
+      v2DispatchRows_(ss).length===beforeCombinedDispatchCount+2&&
+      v2Rows_(v2Sheet_(ss,'Invoices'),15).length===beforeCombinedInvoiceCount+1,
+      'replayed full batch creates no new dispatch or invoice');
+    const tampered=v2OwnerApi({...batchReq,
+      items:[{itemCode:'TEST-PILLOW',qty:1},{itemCode:'TEST-BOLSTER',qty:2}]});
+    must(!tampered.ok&&/Batch request ID reused/.test(tampered.message),
+      'changed payload rejected for existing batch request ID');
+    const wrongSJ=v2OwnerApi({...batchReq,requestId:'combined-2'});
+    must(!wrongSJ.ok&&/Surat Jalan number already used/.test(wrongSJ.message),
+      'SJ cannot be silently reused by another batch');
+
     must(v2Sheet_(ss,'Purchasing').getParent().getId()===V2_SPLIT_BOOK_IDS.purchasing,'purchase routing');
     must(v2Sheet_(ss,'Cash Book').getParent().getId()===V2_SPLIT_BOOK_IDS.finance,'cash routing');
     must(v2Sheet_(ss,'Dispatches').getParent().getId()===V2_SPLIT_BOOK_IDS.sales,'dispatch routing');
@@ -262,7 +325,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
