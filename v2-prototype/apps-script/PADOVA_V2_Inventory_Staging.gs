@@ -177,6 +177,7 @@ function v2StaffApi(body){
     if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(String(body.requestId))){
       throw Error('Invalid request ID');
     }
+    if(body.action==='dispatchBatchConfirm')return Object.assign({ok:true},v2DispatchBatch_(body,false));
     if(body.action==='dispatchConfirm')return Object.assign({ok:true},v2Dispatch_(body,false));
     const result=body.action==='stockIn'?v2StockIn_(body):body.action==='stockOut'?v2StockOut_(body):null;
     if(!result)throw Error('Unsupported staff action');
@@ -669,6 +670,78 @@ function v2Dispatch_(body,owner){return v2Lock_(function(ss){
   v2InvoiceAfterDispatch_(ss,so.id);
   return {dispatchId:id,movementId:movement.id,duplicate:movement.duplicate,stockAfter:movement.stock,soRemaining:line.remaining-qty};
 })}
+/**
+ * One physical Surat Jalan may contain several finished-goods lines.
+ * Each line has a stable child request ID; a saved batch hash in the Dispatches
+ * Notes column makes interrupted cross-workbook writes safely recoverable.
+ * Apps Script / Sheets are NOT transactional: do not retry using a new ID.
+ */
+function v2DispatchBatch_(body,owner){return v2Lock_(function(ss){
+  const req=v2ValidRequest_(body.requestId);
+  if(req.length>70)throw Error('Batch request ID too long');
+  const sj=v2SafeText_(body.sjNo,100),staff=v2SafeText_(body.staffId,80),
+    evidence=v2SafeText_(body.evidenceUrl,500),override=body.overrideReservation===true;
+  if(!sj||!staff)throw Error('Surat Jalan number and staff ID required');
+  if(evidence&&!/^https:\/\/(drive|docs)\.google\.com\//i.test(evidence))throw Error('Evidence must be a Google Drive link');
+  if(!owner&&override)throw Error('Only owner may override reservations');
+  if(!Array.isArray(body.items)||!body.items.length||body.items.length>30)throw Error('Select 1–30 items actually leaving PADOVA');
+  const seen=new Set();
+  const items=body.items.map(function(line){
+    const code=v2Code_(line.itemCode),qty=v2Qty_(line.qty);
+    if(!code||seen.has(code)||!Number.isInteger(qty))throw Error('Each dispatched item must be unique and a whole positive quantity');
+    seen.add(code);return {code,qty};
+  });
+  const prefix='BAT-'+req+'-L';
+  const childReq=i=>prefix+(i+1);
+  const manifest=v2Hash_(JSON.stringify({soNo:v2Ref_(body.soNo),sjNo:v2Ref_(sj),staff,evidence,override,items}));
+  const marker='BATCH:'+manifest;
+  const allRows=v2DispatchRows_(ss);
+  const prior=allRows.filter(r=>String(r[1]).startsWith(prefix));
+  if(prior.some(r=>String(r[12])!==marker||!items.some((_,i)=>childReq(i)===String(r[1]))))
+    throw Error('Batch request ID reused with changed items or metadata');
+  if(allRows.some(r=>v2Ref_(r[5])===v2Ref_(sj)&&!String(r[1]).startsWith(prefix)))
+    throw Error('Surat Jalan number already used by another dispatch batch or entry');
+  const lookup=v2DispatchLookup_(ss,body.soNo);
+  if(lookup.so.status!=='CONFIRMED')throw Error('Only CONFIRMED Sales Orders may dispatch');
+  // Validate every unposted item BEFORE appending any new dispatch rows.
+  const planned=items.map(function(line,i){
+    const ref=childReq(i),current=prior.find(r=>String(r[1])===ref);
+    const target=lookup.items.find(x=>v2Code_(x.itemCode)===line.code);
+    if(!target)throw Error('Item does not belong to this Sales Order: '+line.code);
+    if(current){
+      if(String(current[3])!==lookup.so.id||v2Code_(current[6])!==line.code||
+        Number(current[7])!==line.qty||v2Ref_(current[5])!==v2Ref_(sj)||
+        String(current[11]||'')!==evidence||String(current[9]||'')!==staff)
+        throw Error('Saved batch line does not match retry: '+line.code);
+    }
+    const posted=current&&v2Movement_(ss,ref)&&v2Movement_(ss,ref)[4]==='DISPATCH_OUT';
+    if(!posted){
+      if(line.qty>target.remaining)throw Error('Quantity exceeds undelivered SO balance: '+line.code);
+      if(line.qty>target.onHand)throw Error('Insufficient physical stock: '+line.code);
+      if(line.qty>target.dispatchable&&!override)throw Error('Stock reserved for another SO: '+line.code);
+    }
+    return {ref,current,target,posted,code:line.code,qty:line.qty};
+  });
+  const sheet=v2Sheet_(ss,'Dispatches'),results=[];
+  planned.forEach(function(p){
+    const id=p.current?String(p.current[0]):v2DispatchId_(p.ref);
+    if(!p.current){
+      sheet.appendRow([id,p.ref,new Date(),lookup.so.id,lookup.so.no,sj,p.target.itemCode,
+        p.qty,p.target.unit,staff,'DISPATCHED',evidence,marker]);
+    }
+    const movement=v2AppendMovement_(ss,p.ref,v2FindItem_(ss,p.code),'DISPATCH_OUT','OUT',
+      p.qty,id,staff,'Physical departure - SJ '+sj);
+    results.push({itemCode:p.target.itemCode,qty:p.qty,unit:p.target.unit,
+      dispatchId:id,duplicate:movement.duplicate,stockAfter:movement.stock});
+  });
+  // Run once after all lines are physically recorded; never invoice a half-saved SJ.
+  v2InvoiceAfterDispatch_(ss,lookup.so.id);
+  const refreshed=v2DispatchLookup_(ss,lookup.so.no);
+  const soRemaining=refreshed.items.reduce((n,item)=>n+item.remaining,0);
+  const invoicePending=soRemaining===0&&!v2InvoiceForSO_(ss,lookup.so.id);
+  return {items:results,soNo:lookup.so.no,sjNo:sj,
+    duplicate:results.every(r=>r.duplicate),soRemaining,invoicePending};
+})}
 function v2CorrectDispatch_(body){return v2Lock_(function(ss){
   const req=String(body.requestId||''),id=String(body.dispatchId||''),qty=v2Qty_(body.qty),reason=v2SafeText_(body.reason,200),staff=v2SafeText_(body.staffId,80);
   if(!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(req)||!staff||!reason)throw Error('Request ID, owner ID and correction reason are required');
@@ -711,6 +784,7 @@ function v2OwnerApi(body){
     if(body.action==='dispatchChoices')return Object.assign({ok:true},v2DispatchChoices_(v2Open_()));
     if(body.action==='dispatchLookup')return Object.assign({ok:true},v2DispatchLookup_(v2Open_(),body.soNo));
     if(body.action==='dispatchSnapshot')return Object.assign({ok:true},v2DispatchSnapshot_(v2Open_()));
+    if(body.action==='dispatchBatchConfirm')return Object.assign({ok:true},v2DispatchBatch_(body,true));
     if(body.action==='dispatchConfirm')return Object.assign({ok:true},v2Dispatch_(body,true));
     if(body.action==='dispatchCorrect')return Object.assign({ok:true},v2CorrectDispatch_(body));
     if(body.action==='soSnapshot')return Object.assign({ok:true},v2SOSnapshot_(v2Open_()));
