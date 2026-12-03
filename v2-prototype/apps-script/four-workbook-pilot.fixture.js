@@ -365,5 +365,5 @@ function runPadovaFourWorkbookPilot(sourceCode) {
         'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
-    'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
+    'HtmlService','ContentService','Logger','ScriptApp',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger,ScriptApp);
 }
