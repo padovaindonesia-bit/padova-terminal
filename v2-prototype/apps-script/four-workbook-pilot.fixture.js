@@ -353,6 +353,22 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     const restored=v2OwnerApi({action:'pilotAuditSnapshot'});
     must(restored.ok&&restored.issues.length===0,
       'audit clears after the missing cash entry is restored');
+    // Shadow-specific stock safety: a blank opening is UNKNOWN, while 0
+    // entered explicitly by the owner is a verified zero balance.
+    inventory.appendRow(['SHADOW-UNVERIFIED-TEST','Unverified test material',
+      'Finished Goods','pc','','YES','']);
+    let unverifiedBlocked=false;
+    try{v2StockIn_({itemCode:'SHADOW-UNVERIFIED-TEST',qty:1,
+      staffId:'OWNER-TEST',requestId:'unverified-blocked'})}
+    catch(e){unverifiedBlocked=/Opening stock unverified/.test(String(e.message))}
+    must(unverifiedBlocked&&!v2Movement_(ss,'unverified-blocked'),
+      'shadow refuses stock events with blank opening quantity');
+    const blankRow=inventory.rows.find(r=>r[0]==='SHADOW-UNVERIFIED-TEST');
+    blankRow[4]=0;
+    const acceptedStock=v2StockIn_({itemCode:'SHADOW-UNVERIFIED-TEST',qty:1,
+      staffId:'OWNER-TEST',requestId:'verified-zero-allowed'});
+    must(acceptedStock.stockAfter===1,
+      'explicitly verified zero opening allows a subsequent physical movement');
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
@@ -360,7 +376,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','shadow opening quantity blank blocked; verified zero accepted']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
