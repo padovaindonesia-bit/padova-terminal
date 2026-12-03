@@ -66,6 +66,44 @@ node v2-prototype/apps-script/four-workbook-pilot.test.mjs
 The tests are a prerequisite—not a substitute—for the Apps Script
 browser-to-Sheet validation in the separate pilot project.
 
+## 2026-12-03 — Deployed multi-item dispatch browser/SHEETS QA report
+
+**External Work run, user-reported observations** (not separately rerun by this
+GitHub-only edit pass):
+
+- The four-workbook pilot `/dev?ui=dispatch-owner` showed two products
+  simultaneously for fictional `SO-QA-MULTI-261203X`.
+- `QA-SJ-261203X-1` dispatched 1 pillow and 2 bolsters under ONE SJ:
+  stock went from 5/5 to 4/3, SO remained partially fulfilled, no invoice.
+- `QA-SJ-261203X-2` deliberately failed after the pillow movement.
+  Same-ID retry wrote only the missing bolster movement and issued one final
+  invoice. Replaying again left a total of 4 dispatch lines, 4 stock-out
+  movements and 1 invoice; final stock was 2/2.
+- 30/30 workbook checks; diagnostics 0 errors and one pre-existing
+  `INV-V2-0001` post-invoice correction review. Invalid staff device
+  token denied; valid tablet token + separate staff identity still unverified.
+
+**Test harness follow-up:** user also reported two local test failures
+that did **not** contradict actual pilot transaction totals:
+one UI scan falsely interpreted CSS `margin` as a financial label;
+a legacy backend test still expected the old single-staging workbook ID.
+The repository's canonical `four-workbook-pilot.test.mjs` also had stale
+assertions for 2 invoices/7 units from an older fixture. Those assertions
+were updated to 5 invoices/2 units and now agree with the expanded
+16-scenario fixture, including interrupted batch retries. The two
+**external/local** tests themselves were not available in this repository,
+so their corrections must be made in that test harness: scan staff-visible
+DOM text/API responses, not CSS/style/script source, and assert all four
+allowlisted pilot workbook destinations rather than the legacy staging ID.
+Never change production routing merely to pass these obsolete tests.
+
+**Next operational gate:** authorize/verify the actual staff tablet
+session, then owner-led parallel workflows using fictional/masked references
+and verified pilot stock (not official production values).
+Do not deploy further code solely for the above test-assumption failures.
+
+---
+
 ## 2026-12-03 — ONE Surat Jalan with MULTIPLE product lines (SOURCE READY; DEPLOYMENT PENDING)
 
 **Why:** owner found the dispatch UI still required one product and one confirmation
