@@ -11,16 +11,16 @@
  * - No source of stock other than POSTED Stock Movements.
  */
 /**
- * PADOVA V2 FOUR-WORKBOOK PILOT — isolated from the existing V2 /dev app.
+ * PADOVA V2 SHADOW FIELD TEST — isolated from the fictional pilot and live Terminal.
  * Every production data sheet is allowlisted to ONE specific workbook.
- * Do not deploy this pilot over the currently working staging Apps Script.
+ * Deploy only to a NEW Apps Script project. Never overwrite other apps.
  */
-const V2_STAGING_SPREADSHEET_ID = '1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U';
+const V2_STAGING_SPREADSHEET_ID = '1PN5xu-6Km6n52WBHMqSf_pkZcYw9fTnynNItHOunmxw';
 const V2_SPLIT_BOOK_IDS = Object.freeze({
-  sales: '1scW1W2eiNUsSB_XMyZ7MfSIW38ZTZV-Oy0ghjY-S0NI',
-  inventory: '1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U',
-  purchasing: '1iwK40fRjOoZ4AyMEbc1hiT277R7eVVYqOLfyVrOJfo0',
-  finance: '1rhsql3xnvGtnx3P5SGW9t8Q3CQc-d5J1nJF_5xPfRP8'
+  sales: '1aT3odEHq1JDRCnyRlKRdD1Ely8XNm9OCT4v2jRyXLbQ',
+  inventory: '1PN5xu-6Km6n52WBHMqSf_pkZcYw9fTnynNItHOunmxw',
+  purchasing: '1cHlIsBerI65yNYIDV_S4GflMB8TNwBLq1SDsFWb34PY',
+  finance: '1DhAYfNzXDqyuooarunFK7DZP9jNlDYQy6FLWKW7Q5rw'
 });
 const V2_SPLIT_SHEET_GROUPS = Object.freeze({
   'Sales Orders':'sales','SO Lines':'sales','SO Changes':'sales',
@@ -93,67 +93,78 @@ function v2ProvisionStagingDevice_() {
   return 'Token generated. Copy it privately from the execution log.';
 }
 
+function v2ShadowTemplate_(file){
+  const page=HtmlService.createTemplateFromFile(file);
+  const base=ScriptApp.getService().getUrl();
+  if(!base||!/^https:\/\/script\.google\.com\/macros\/s\//.test(base))
+    throw Error('Shadow app deployment URL not available');
+  page.shadowBaseUrl=base;
+  page.shadowHomeUrl=base+'?ui=home';
+  return page.evaluate();
+}
 function doGet(e) {
   // Pilot-only owner entry point: the bare /dev URL now opens one dashboard
   // instead of returning JSON. Keep an explicit read-only status endpoint.
   if(!e||!e.parameter||!e.parameter.ui||e.parameter.ui==='home'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Pilot_Home_Staging')
-      .setTitle('PADOVA V2 — Owner Home (Pilot Only)');
+    return v2ShadowTemplate_('PADOVA_V2_Pilot_Home_Staging')
+      .setTitle('PADOVA V2 — Owner Home (Shadow Only)');
   }
   if(e.parameter.ui==='status'){
     v2AuthorizeOwner_();
-    return v2Json_({ok:true,app:'PADOVA V2 four-workbook pilot',status:'test-only'});
+    return v2Json_({ok:true,app:'PADOVA V2 shadow field test',status:'test-only'});
   }
   // /dev is a private, editor-only test deployment. The versioned /exec
   // deployment is also restricted to the owner. Never use this with live data.
   if(e&&e.parameter&&e.parameter.ui==='staff'){
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Staff_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Staff_Staging')
       .setTitle('PADOVA V2 — Staff Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='owner'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Owner_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Owner_Staging')
       .setTitle('PADOVA V2 — Owner Purchasing Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='sales-orders'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Sales_Orders_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Sales_Orders_Staging')
       .setTitle('PADOVA V2 — Sales Orders Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='payments'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Receive_Payment_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Receive_Payment_Staging')
       .setTitle('PADOVA V2 — Receive Payment Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='invoices'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Invoice_Owner_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Invoice_Owner_Staging')
       .setTitle('PADOVA V2 — Invoices Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='finance'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Finance_Owner_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Finance_Owner_Staging')
       .setTitle('PADOVA V2 — Expenses & Cash Book Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='supplier-payments'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Supplier_AP_Owner_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Supplier_AP_Owner_Staging')
       .setTitle('PADOVA V2 — Supplier Payments & A/P Staging');
   }
   if(e&&e.parameter&&e.parameter.ui==='pilot-health'){
     v2AuthorizeOwner_();
-    return HtmlService.createHtmlOutputFromFile('PADOVA_V2_Pilot_Health_Staging')
+    return v2ShadowTemplate_('PADOVA_V2_Pilot_Health_Staging')
       .setTitle('PADOVA V2 — Pilot Diagnostics');
   }
   if(e&&e.parameter&&['dispatch','dispatch-owner'].includes(e.parameter.ui)){
     if(e.parameter.ui==='dispatch-owner')v2AuthorizeOwner_();
     const template=HtmlService.createTemplateFromFile('PADOVA_V2_Dispatch_Staging');
     template.ownerMode=e.parameter.ui==='dispatch-owner';
+    template.shadowBaseUrl=ScriptApp.getService().getUrl();
+    template.shadowHomeUrl=template.shadowBaseUrl+'?ui=home';
     return template.evaluate()
       .setTitle('PADOVA V2 — Dispatch Staging');
   }
-  return v2Json_({ok:true,app:'PADOVA V2 inventory staging',status:'test-only'});
+  return v2Json_({ok:true,app:'PADOVA V2 shadow inventory',status:'test-only'});
 }
 
 function doPost(e) {
