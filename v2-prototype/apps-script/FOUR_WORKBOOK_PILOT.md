@@ -66,6 +66,78 @@ node v2-prototype/apps-script/four-workbook-pilot.test.mjs
 The tests are a prerequisite—not a substitute—for the Apps Script
 browser-to-Sheet validation in the separate pilot project.
 
+## 2026-12-03 — ONE Surat Jalan with MULTIPLE product lines (SOURCE READY; DEPLOYMENT PENDING)
+
+**Why:** owner found the dispatch UI still required one product and one confirmation
+at a time, even when several products physically leave on the *same* Surat Jalan.
+That creates needless administrative work and an error-prone workflow.
+
+**Design approved by owner feedback:** select one confirmed SO; display **every
+outstanding item** with its item note/specifications, ordered/shipped/remaining,
+physical stock, and available-to-dispatch quantity. Enter the quantity leaving
+PADOVA on EACH line (blank = 0/not dispatched), and submit **once** with
+ONE physical SJ number. If some products stay behind, the SO remains partially
+delivered and can be selected again for a later SJ. No prices on staff UI.
+
+**Implemented in isolated GitHub pilot only:**
+- `PADOVA_V2_Dispatch_Staging.html`: replaced the single Barang dropdown
+  + single quantity input with responsive per-line quantity boxes showing all
+  outstanding items and custom specifications. Review message summarizes
+  quantities and shared SJ before posting. Zero/blank quantities are omitted.
+  Confirmation and original request ID are stored in sessionStorage for
+  recoverable retries. Legacy pending single-item dispatch retries remain
+  supported for sessions opened on the previous form.
+- `PADOVA_V2_Inventory_Staging.gs`: new `dispatchBatchConfirm` owner/staff
+  action, staff gated by existing device token; preflights ALL selected item
+  quantities against remaining SO, physical stock, and reservations before
+  writing anything. It writes distinct item lines in the existing Dispatches
+  tab (same SJ and SO) and distinct Stock Movements. Child request IDs derived
+  from one stable batch ID are idempotent; each Dispatches row stores the
+  request-manifest fingerprint in its existing Notes column.
+  Interrupted writes can be recovered by retrying EXACTLY the same batch,
+  without duplicating completed items. Rejects payload modifications on retry
+  and reuse of a physical SJ across different batches. Invoicing attempted
+  ONLY AFTER all submitted lines are recorded; a partial SO must not auto-issue.
+  Old `dispatchConfirm` remains available for legacy retry compatibility.
+- `four-workbook-pilot.fixture.js`: new simulated tests:
+  1. One SO with two item types, one SJ, injected failure during the second
+     stock deduction, retry completes only the missing movement and issues
+     exactly one invoice.
+  2. A changed batch payload, repeat of full batch, repeated SJ and
+     excessive quantity are rejected or idempotently deduplicated.
+  3. Two consecutive SJs, each containing partial quantities for **both**
+     product types, yield NO invoice after the first and exactly ONE final
+     invoice after the second.
+  4. Original 30 workbook mapping/headers and previous transaction tests
+     continue to pass; JavaScript HTML syntax passes.
+  5. Mocked browser interaction: two per-product quantities on one SO lead
+     to a single `dispatchBatchConfirm` RPC and one confirmation; deliberately
+     failed first call retries with the same request ID and clears pending
+     only after backend success.
+
+**Important:** Apps Script + Google Sheets do not provide an atomic cross-book
+transaction. This flow is **recoverable/idempotent**, not all-or-nothing.
+If a save fails or browser confirmation is uncertain, the owner/staff MUST
+use the pending retry with the original request ID, check the actual SJ
+register, and never create a new batch ID blindly. It does not replace
+the physical SJ, and a successful dispatch still only means the product
+left PADOVA; pilot stock is not official.
+
+**Deploy / real-browser QA:** Update ONLY the latest
+`PADOVA_V2_Inventory_Staging.gs` and `PADOVA_V2_Dispatch_Staging.html`
+in the separate four-workbook pilot Apps Script project. Test owner
+`/dev?ui=dispatch-owner` with an existing fictional Confirmed
+two-item SO. Both products must show simultaneously with individual
+quantities and **one** SJ input/one Confirm button. Verify one-line
+and two-line batch submissions, partial shipments, invoice timing, stock
+deductions, duplicate retries and preserved corrections. Validate 30/30
+workbook checks, owner-only controls and staff device-token restriction.
+Do not alter the live Terminal, original V2 staging, or real operating
+stock. Report the verified Dispatch URL; do not call new UI deployed
+until this real browser check passes.
+
+---
+
 ## 2026-12-02 — Fictional multi-stage partial-dispatch regression (PASSED IN MEMORY; REAL SHEETS PENDING)
 
 **Simulated regression added** in `four-workbook-pilot.fixture.js` and executed
