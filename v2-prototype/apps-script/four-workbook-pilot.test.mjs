@@ -32,11 +32,14 @@ const results = context.runPadovaFourWorkbookPilot(source);
 
 assert.equal(results.ok, true);
 assert.equal(results.registeredTabs, 30);
-assert.equal(results.invoiceCount, 2);
+assert.equal(results.invoiceCount, 5); // Five distinct completed fictional orders in the expanded fixture.
 assert.equal(results.cashEntries, 4);
-assert.equal(results.finishedStock, 7);
+assert.equal(results.finishedStock, 2); // After the additional multi-item partial and batch deliveries.
 assert.equal(results.originalReceivable, 120000);
 assert.equal(results.supplierOutstanding, 400000);
+assert.ok(results.testCases.includes('one SJ with multiple items, interrupted stock write recovery and tamper protection'));
+assert.ok(results.testCases.includes('two multi-item partial SJs trigger invoice only after final delivery'));
+assert.ok(results.testCases.includes('owner dashboard routing and access restriction'));
 
 console.log('PASS — PADOVA V2 four-workbook split pilot');
 for (const scenario of results.testCases) console.log(' - ' + scenario);
