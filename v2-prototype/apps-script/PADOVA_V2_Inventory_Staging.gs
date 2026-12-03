@@ -2,7 +2,7 @@
  * PADOVA V2 — INVENTORY STAGING ONLY
  * Do not replace the existing PADOVA Terminal Apps Script with this file.
  *
- * - This isolated pilot routes data to FOUR allowlisted V2 test workbooks.
+ * - This standalone shadow routes data to FOUR private real-event SHADOW workbooks.
  * - Staff web endpoint supports physical stock movements only, authenticated by a
  *   private device token. It never returns or accepts prices/payments.
  * - Owner purchasing is restricted to the signed-in Padova owner only.
@@ -11,16 +11,16 @@
  * - No source of stock other than POSTED Stock Movements.
  */
 /**
- * PADOVA V2 FOUR-WORKBOOK PILOT — isolated from the existing V2 /dev app.
+ * PADOVA V2 REAL-EVENT SHADOW — isolated from live and fictional pilot Apps Script projects.
  * Every production data sheet is allowlisted to ONE specific workbook.
  * Do not deploy this pilot over the currently working staging Apps Script.
  */
-const V2_STAGING_SPREADSHEET_ID = '1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U';
+const V2_STAGING_SPREADSHEET_ID = '1Hrq1BNh8CX8DEs8LaJeN7f_qkwCw4gPV5m_9BFfI_Uk';
 const V2_SPLIT_BOOK_IDS = Object.freeze({
-  sales: '1scW1W2eiNUsSB_XMyZ7MfSIW38ZTZV-Oy0ghjY-S0NI',
-  inventory: '1Pc7C-1SdEbOMLAVWgPy00C1jPqnD0sVzApknj-zfq_U',
-  purchasing: '1iwK40fRjOoZ4AyMEbc1hiT277R7eVVYqOLfyVrOJfo0',
-  finance: '1rhsql3xnvGtnx3P5SGW9t8Q3CQc-d5J1nJF_5xPfRP8'
+  sales: '16ZOpZHkYAunnfDpeR4VwW8CwEdaOgq5Mx6teTZ86aCQ',
+  inventory: '1Hrq1BNh8CX8DEs8LaJeN7f_qkwCw4gPV5m_9BFfI_Uk',
+  purchasing: '13vU5rCPW8WHXR6RKY5V8kEb5dznZo7JqDL9d2zGRdGY',
+  finance: '1ucewvtpDWD7qeE-RzJRuwNGAANPfROvSIKZq2iijNWw'
 });
 const V2_SPLIT_SHEET_GROUPS = Object.freeze({
   'Sales Orders':'sales','SO Lines':'sales','SO Changes':'sales',
@@ -282,7 +282,11 @@ function v2FindItem_(ss,code){
   const itemType=['FINISHED_GOODS','FINISHED_GOOD','FINISHED_PRODUCT'].includes(type)?'FINISHED_GOODS':
     ['RAW_MATERIAL','RAW_MATERIALS','MATERIAL','PACKAGING'].includes(type)?'RAW_MATERIAL':'';
   if(!itemType)throw Error('Item type must be Raw Material or Finished Goods');
-  return {itemCode:String(item[0]),itemName:String(item[1]),itemType,unit:String(item[3]),opening:Number(item[4])||0};
+  const originalOpening=item[4];
+  const openingVerified=originalOpening!==''&&originalOpening!==null&&originalOpening!==undefined
+    &&Number.isFinite(Number(originalOpening))&&Number(originalOpening)>=0;
+  return {itemCode:String(item[0]),itemName:String(item[1]),itemType,unit:String(item[3]),
+    opening:Number(originalOpening)||0,openingVerified};
 }
 function v2Movement_(ss,requestId){return v2Rows_(v2Sheet_(ss,'Stock Movements'),12).find(r=>String(r[1])===String(requestId))}
 function v2ItemStats_(ss,item){
@@ -310,6 +314,10 @@ function v2AppendMovement_(ss,requestId,item,type,direction,qty,source,staff,rea
     if(previous[4]!==type||v2Code_(previous[3])!==v2Code_(item.itemCode)||Number(previous[6])!==qty)throw Error('Request ID reused for a different stock transaction');
     return {id:String(previous[0]),duplicate:true,stock:v2Stock_(ss,item)};
   }
+  // SHADOW ONLY: an empty opening quantity means UNKNOWN, NOT zero.
+  // Physical movements require an owner-verified opening (zero is valid).
+  if(!item.openingVerified)
+    throw Error('Opening stock unverified for '+item.itemCode+'. Confirm real beginning quantity before stock movements.');
   const current=v2Stock_(ss,item);
   if(direction==='OUT'&&current<qty)throw Error('Insufficient stock');
   const id=v2Id_('MOV');
