@@ -1,0 +1,135 @@
+# PADOVA V2 — Owner-led shadow field test (3 Dec 2026)
+
+## Status and scope
+
+**PREPARED BUT NOT DEPLOYED. DO NOT RUN THE COPIED APPS SCRIPT YET.**
+
+Parallel testing starts only after the **new shadow Apps Script project**
+has been updated from this SHADOW branch, deployed separately and verified.
+Existing official PADOVA Terminal remains the ONLY operational and accounting
+system. The prior four-workbook **fictional pilot** must remain available and
+unchanged. The original V2 staging project must remain unchanged.
+
+The purpose of shadow testing is to follow actual business events in a second,
+non-authoritative system and discover usability problems and discrepancies,
+not to issue a second shipment, payment instruction, or customer-facing invoice.
+
+## Assets created (owner-only Drive permissions verified)
+
+Folder: https://drive.google.com/drive/folders/19oDc8s_rOBhaSpdz5rTz9PqkkjN9iJCU
+
+| Role | New CLEAN shadow Google Sheet |
+| --- | --- |
+| Sales | https://docs.google.com/spreadsheets/d/1aT3odEHq1JDRCnyRlKRdD1Ely8XNm9OCT4v2jRyXLbQ/edit |
+| Inventory and Production | https://docs.google.com/spreadsheets/d/1PN5xu-6Km6n52WBHMqSf_pkZcYw9fTnynNItHOunmxw/edit |
+| Purchasing and Suppliers | https://docs.google.com/spreadsheets/d/1cHlIsBerI65yNYIDV_S4GflMB8TNwBLq1SDsFWb34PY/edit |
+| Finance | https://docs.google.com/spreadsheets/d/1DhAYfNzXDqyuooarunFK7DZP9jNlDYQy6FLWKW7Q5rw/edit |
+
+**New standalone script copied for isolated setup:**
+https://script.google.com/d/16eOxJBleeo2wZ7Qnms5Oj9NrO4VLAo9I5isfh_atMlMMHrQpW5aYwROP/edit
+
+This Apps Script file is a COPY of the older pilot app and has NOT yet been
+updated with shadow-specific code. Its name explicitly says DO NOT RUN UNTIL
+CONFIGURED. No verified shadow /dev or /exec URL exists yet.
+
+**Branch:** `padova-v2-shadow-field-test-2026` is separated from
+`padova-v2-four-workbook-pilot`. The branch's Inventory .gs now routes its
+30 allowlisted tables to only the FOUR NEW shadow workbook IDs. All eight
+owner-page Home links and the dashboard module links resolve from
+`ScriptApp.getService().getUrl()` of the future SHADOW deployment; they
+must NOT point back to the fictional pilot. The in-memory fixture uses new
+IDs and passes all 30 table checks and 16 regression scenarios.
+
+## Clean baseline already prepared
+
+- Cleared the **values** from ALL transaction and event registers in all
+  four shadow copies, retaining headers, formatting and hidden audit tabs.
+- Removed two old demo Item Master rows and two separate QA batch product
+  rows (and their stock listing codes). Confirmed exactly **77 reviewed
+  PADOVA items** remain; no TEST or QA master codes.
+- Preserved the existing Current Stock formulas; removed all fictional
+  stock movement rows and cleared the demo stock listing codes.
+- **All 77 retained opening quantities are 0 as a placeholder.**
+  This does NOT represent a PADOVA stocktake and should NOT be used for
+  dispatching actual stock.
+- Cleared DEMO cash/bank accounts from Finance > Payment Accounts.
+  Customer payments, supplier payments, cash, and transfers must not
+  be recorded until the owner's real account labels and opening baseline
+  are explicitly reviewed; do not invent bank details.
+- Retained existing expense category lookup as draft, pending owner review.
+- Old fictional invoices, the `INV-V2-0001` audit warning, and the
+  financial test ledger were NOT copied into the clean dataset.
+- Did not touch source pilot spreadsheets, old/live scripts or real data.
+- All copied Drive files and the new Apps Script project have owner-only
+  permissions per connector metadata.
+
+## Required deployment and security gate (ChatGPT Work)
+
+Use the separate shadow Apps Script project above, **never overwrite an
+existing project**. Install all relevant `.gs` and `.html` files from
+`padova-v2-shadow-field-test-2026` (including the updated Inventory router,
+Home and navigation templates). No old project should be reconfigured to
+point to these IDs.
+
+1. Verify the four shadow IDs in `V2_SPLIT_BOOK_IDS` and verify all
+   30 allowlisted table mappings using `checkPadovaV2FourWorkbookPilot()`.
+2. Deploy a NEW shadow web app accessible only to the owner for owner
+   operations. Confirm the script's `ScriptApp.getService().getUrl()`
+   resolves to THIS shadow script's own deployment, not the pilot.
+3. Open bare shadow `/dev` and confirm it shows Owner Home. Check all
+   nine module links and Home links navigate within the shadow app,
+   NEVER to the prior fictional pilot. Check that unauthenticated/other
+   identities cannot reach owner routes.
+4. Inspect all shadow transaction tabs: first row is the header and all
+   subsequent ledger rows blank. Confirm 77 catalog items, zero new
+   stock movements, and no DEMO payment accounts.
+5. Run owner diagnostics: 0 errors, 0 fictional invoice review warnings.
+   This does NOT mean opening balances are reconciled.
+6. Validate valid staff device token ONLY with a dedicated test tablet,
+   restricted staff access and NO owner permissions or pricing exposure.
+   Provision a NEW token for this isolated shadow script and never print
+   it in chat or the GitHub repository.
+7. Confirm NO app-facing link, invoice PDF, customer statement or
+   navigation element points to the fictional pilot. The shadow must
+   always be visually labeled SHADOW FIELD TEST / NOT LIVE.
+8. Report a verified, NEW shadow URL; no real transactions until owner
+   sees the correct module and confirms this separation.
+
+## First field-test scope (no full stock migration prerequisite)
+
+Start with **one actual incoming new PADOVA order**, as the event occurs:
+- Enter it in existing official operations first as normal.
+- Enter matching SO **in SHADOW only** with the same operational SO number,
+  date, item code/quantity, specifications and agreed price. Prefer an
+  internal customer alias rather than pasting unnecessary personal data.
+- If an advance has actually arrived, configure/verify a shadow Payment
+  Account first and record it ONLY as a bookkeeping mirror. NEVER
+  initiate a transfer, message, receipt or bank action from shadow.
+- No historical outstanding orders, A/R balances, A/P balances or bank
+  balances have been transferred. Comparing current ledger totals against
+  the official system is invalid until a cutover date/baseline is established.
+- Only when a specific item has a verified actual opening balance should
+  the owner authorize an opening balance in the shadow Item Master.
+  Record the cutover date, evidence/source and make sure stock wasn't
+  also counted as post-cutover receipt/finished production.
+- Staff may begin test-only recording of newly received materials and
+  daily finished production after a valid tablet authorization and one
+  owner-supervised trial. Compare directly with the official ledger.
+- When goods physically leave Padova in reality, mirror dispatch to
+  shadow. **Never print/send/issue the auto-generated shadow invoice to
+  customers.** The old process remains authoritative.
+
+For every first-week event, track: module, date, official reference,
+shadow reference, quantity, official amount, shadow amount, mismatch,
+time required, staff friction and proposed change. Don't silently
+change historic records or overwrite evidence.
+
+## Owner acceptance / go-live gate
+
+Do not switch off old Terminal until (a) opening inventory, cash/bank,
+A/R, A/P and tax/accounting treatment are reconciled; (b) staff tablet and
+permissions tested; (c) full workflow and correction/void/retry scenarios
+tested on real operational events; (d) reports and month/year boundaries
+validated; (e) backups, user training and rollback documented and
+approved. Shadow is NOT production and must not generate operational
+side effects.
