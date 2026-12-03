@@ -314,6 +314,30 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(!wrongSJ.ok&&/Surat Jalan number already used/.test(wrongSJ.message),
       'SJ cannot be silently reused by another batch');
 
+
+    // Two SJs for the same two-item SO, both carrying partial quantities.
+    const twoStageSO=v2OwnerApi({action:'saveSO',requestId:'batch-two-stage-so',
+      soNo:'SO-PILOT-BATCH-PARTIAL',customer:'FICTIONAL TWO-STAGE CUSTOMER',
+      status:'Confirmed',orderDate:'2026-12-01',
+      items:[{itemCode:'TEST-PILLOW',qty:2,price:50000,adjustment:0},
+        {itemCode:'TEST-BOLSTER',qty:2,price:75000,adjustment:0}],shipping:0,other:0});
+    must(twoStageSO.ok,'two-stage multi-item SO created');
+    const stage1=v2OwnerApi({action:'dispatchBatchConfirm',requestId:'batch-stage-a',
+      staffId:'OWNER',soNo:'SO-PILOT-BATCH-PARTIAL',sjNo:'SJ-PILOT-STAGE-A',
+      items:[{itemCode:'TEST-PILLOW',qty:1},{itemCode:'TEST-BOLSTER',qty:1}]});
+    must(stage1.ok&&stage1.items.length===2&&stage1.soRemaining===2,
+      'first SJ ships both item types partially and preserves remaining SO balance');
+    must(!v2OwnerApi({action:'invoiceSnapshot'}).invoices.some(i=>i.soNo==='SO-PILOT-BATCH-PARTIAL'),
+      'no invoice after partially filled multi-item batch');
+    const stage2=v2OwnerApi({action:'dispatchBatchConfirm',requestId:'batch-stage-b',
+      staffId:'OWNER',soNo:'SO-PILOT-BATCH-PARTIAL',sjNo:'SJ-PILOT-STAGE-B',
+      items:[{itemCode:'TEST-PILLOW',qty:1},{itemCode:'TEST-BOLSTER',qty:1}]});
+    must(stage2.ok&&stage2.soRemaining===0&&
+      v2OwnerApi({action:'invoiceSnapshot'}).invoices.filter(i=>i.soNo==='SO-PILOT-BATCH-PARTIAL').length===1,
+      'second SJ closes remaining items and issues a single invoice');
+    inv=v2OwnerApi({action:'invoiceSnapshot'});
+    must(inv.invoices.length===5,'one invoice per completed batch SO, no early invoices');
+
     must(v2Sheet_(ss,'Purchasing').getParent().getId()===V2_SPLIT_BOOK_IDS.purchasing,'purchase routing');
     must(v2Sheet_(ss,'Cash Book').getParent().getId()===V2_SPLIT_BOOK_IDS.finance,'cash routing');
     must(v2Sheet_(ss,'Dispatches').getParent().getId()===V2_SPLIT_BOOK_IDS.sales,'dispatch routing');
@@ -336,7 +360,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger);
