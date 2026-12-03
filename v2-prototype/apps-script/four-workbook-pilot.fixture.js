@@ -43,7 +43,18 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       name==='Current Stock'?['Item Code','Item Name','Unit','Opening Qty','Received','Used','Current']:
         ['Scenario','Expected Result','Result']);
   }
-  const fakeDigest=s=>Array.from({length:32},(_,i)=>(((String(s).charCodeAt(i%Math.max(1,String(s).length))||0)+i*13)%127));
+  // In-memory SHA substitute must process the ENTIRE payload, not merely
+  // its first 32 characters; batch manifest changes often occur at the tail.
+  const fakeDigest=value=>{
+    const input=String(value),state=Array.from({length:32},(_,i)=>(i*17+7)%256);
+    for(let i=0;i<input.length;i++){
+      const cp=input.charCodeAt(i);
+      state[i%32]=(state[i%32]*31+cp+i)%256;
+      const j=(i*7+3)%32;
+      state[j]=(state[j]^((cp+i)%256));
+    }
+    return state;
+  };
   const SpreadsheetApp={openById:id=>{check(!!books[id],'unauthorized book '+id);return books[id]},flush(){}};
   const Utilities={
     getUuid:()=>String(++uuid).padStart(8,'0'),
