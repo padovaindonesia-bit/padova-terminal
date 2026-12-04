@@ -93,7 +93,7 @@
     const $=id=>document.getElementById(id),KEY='padova-v2-so-pending-v1';
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const money=n=>'Rp'+(Number(n)||0).toLocaleString('id-ID',{maximumFractionDigits:2});
-    let state={items:[],orders:[],suggestedNo:''},accounts=[],editId='',revision=0,lines=[],busy=false,pending=null;
+    let state={items:[],orders:[],suggestedNo:''},accounts=[],editId='',revision=0,lines=[],busy=false,pending=null,catalogReady=false,accountsReady=false,refreshing=false;
     try{
       pending=JSON.parse(sessionStorage.getItem(KEY)||'null');
       // Support a retry left by the previous version of the pilot page.
@@ -123,9 +123,18 @@
     function busyState(){
       const locked=busy||!!pending;
       document.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=locked);
+      // Allow customer/date/price entry before the remote product list arrives.
+      // Never allow an incomplete product catalog to be saved or selected.
+      document.querySelectorAll('#lines select[data-field="itemCode"]')
+        .forEach(el=>el.disabled=locked||!catalogReady);
       document.querySelectorAll('#lines button').forEach(b=>b.disabled=locked||b.hasAttribute('title'));
       document.querySelectorAll('#history button').forEach(b=>b.disabled=locked);
-      for(const id of ['addLine','save','new','refresh'])$(id).disabled=locked;
+      $('addLine').disabled=locked||!catalogReady;
+      $('save').disabled=locked||!catalogReady||refreshing;
+      $('new').disabled=locked;
+      $('refresh').disabled=locked||refreshing;
+      $('depositAccount').disabled=locked||!accountsReady||!accounts.length;
+      if(editId)$('soNo').disabled=true;
       $('retry').disabled=busy;$('discard').disabled=busy;
       $('pending').classList.toggle('hidden',!pending);
       $('pendingTitle').textContent=pending?.phase==='payment'
@@ -159,29 +168,37 @@
       window.scrollTo({top:0,behavior:'smooth'});
     }
     function history(){const q=$('search').value.trim().toUpperCase();const el=$('history');el.replaceChildren();const orders=state.orders.filter(o=>(o.no+' '+o.customer).toUpperCase().includes(q));orders.slice(0,45).forEach(o=>{const box=document.createElement('div');box.className='order';const text=document.createElement('div');text.innerHTML=`<strong>${esc(o.no)} <span class="pill ${o.status.toLowerCase()}">${esc(o.status)}</span></strong><small>${esc(o.customer)} · ${o.items.length} items · ${money(o.grandTotal)}</small>`;const btn=document.createElement('button');btn.textContent='EDIT';btn.disabled=!!pending||busy;btn.onclick=()=>edit(o.id);box.append(text,btn);el.appendChild(box)});if(!orders.length)el.textContent='No Sales Orders found.'}
-    async function refresh(){
+    async function refreshAccounts(){
       try{
-        busy=true;busyState();
+        const p=await rpc({action:'paymentAccountChoices'});
+        if(!p?.ok)throw Error(p?.message||'Payment accounts unavailable');
+        accounts=p.accounts||[];accountsReady=true;
+      }catch(err){
+        accounts=[];accountsReady=false;
+      }
+      // Account choices can arrive after the SO form is already usable.
+      const box=$('depositAccount'),previous=box.value;
+      box.replaceChildren();
+      const empty=document.createElement('option');empty.value='';
+      empty.textContent=accounts.length?'Choose cash / bank':'No payment accounts configured';
+      box.appendChild(empty);
+      accounts.forEach(a=>{const opt=document.createElement('option');opt.value=a.id;opt.textContent=a.name;box.appendChild(opt)});
+      if(accounts.some(a=>a.id===previous))box.value=previous;
+      busyState();
+    }
+    async function refresh(){
+      if(refreshing||busy||pending)return;
+      refreshing=true;busyState();
+      try{
         const r=await rpc({action:'soSnapshot'});
         if(!r?.ok)throw Error(r?.message||'Cannot load SO data');
-        state=r;
-        try{
-          const p=await rpc({action:'paymentSnapshot'});
-          if(!p?.ok)throw Error(p?.message||'Payment accounts unavailable');
-          accounts=p.accounts||[];
-        }catch(err){
-          accounts=[];
-        }
-        const box=$('depositAccount');
-        box.replaceChildren();
-        const empty=document.createElement('option');empty.value='';empty.textContent=accounts.length?'Choose cash / bank':'No payment accounts available';
-        box.appendChild(empty);
-        accounts.forEach(a=>{const opt=document.createElement('option');opt.value=a.id;opt.textContent=a.name;box.appendChild(opt)});
-        history();if(!editId&&!pending)reset();
-        if(pending)notify('An earlier save requires a retry. Do not submit a new SO or payment.','warn');
-        else notify('SO data loaded. Ready for an order or an order with received payment.');
-      }catch(e){notify(e.message||String(e),'bad')}
-      finally{busy=false;busyState()}
+        state=r;catalogReady=true;
+        // Preserve values typed while the order/catalog data was loading.
+        if(!editId&&!$('soNo').value.trim())$('soNo').value=state.suggestedNo||'';
+        renderLines();history();
+        notify('SO data ready. You can enter or edit an order.');
+      }catch(e){notify('Could not load SO data: '+(e.message||String(e)),'bad')}
+      finally{refreshing=false;busyState()}
     }
     function payload(){
       const no=$('soNo').value.trim(),customer=$('customer').value.trim(),status=$('status').value;
@@ -287,11 +304,13 @@
     $('search').addEventListener('input',history);
     $('addLine').onclick=()=>{lines.push(newLine());renderLines()};$('new').onclick=()=>{reset();notify('Ready for a new SO.')};$('save').onclick=()=>{try{if(pending)throw Error('Resolve pending save first.');pending=payload();sessionStorage.setItem(KEY,JSON.stringify(pending));busyState();sendPending()}catch(e){notify(e.message||String(e),'bad')}};
     $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm(pending?.phase==='payment'?'The SO is saved. Discarding now will NOT cancel it or confirm its payment. Have you reconciled the payment first?':'Check the SO list first. Discard pending save?'))return;pending=null;sessionStorage.removeItem(KEY);busyState();notify('Pending save discarded. Refresh before submitting again.','warn')};
-    $('refresh').onclick=refresh;
+    $('refresh').onclick=()=>{refresh();refreshAccounts()};
+    reset();
     if(pending)notify(pending.phase==='payment'
       ?'SO saved, but payment still awaits confirmation. Retry the payment; do not add it again.'
       :'A previous SO save may have succeeded. Retry using the same request ID.','warn');
-    busyState();refresh();
+    else notify('You can start entering the order while products load. Saving unlocks after the SO list is ready.','warn');
+    refresh();refreshAccounts();
   })();
   </script>
 </body>
