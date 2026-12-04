@@ -2,7 +2,16 @@
 
 ## Status and scope
 
-**PREPARED BUT NOT DEPLOYED. DO NOT RUN THE COPIED APPS SCRIPT YET.**
+**SHADOW DEPLOYED (OWNER VERIFIED 3 DEC 2026).** The clean shadow app is
+available at https://script.google.com/macros/s/AKfycbwtpOAQSwtql--aU5cpsX628l6phbabUyc6ers2bxFsWu_WGw_SRfXryBXDw1sXVZEq/exec.
+User-reported Work verification: 30 workbook connections, 9 module links, 8
+owner Home links, 77 approved catalog items with zero placeholder stock, all
+registers empty, 0 errors, 0 reviews, owner-only deployment. Real staff token
+and separate staff-identity denial remain unverified.
+
+**4 DEC 2026 SALES ORDER STARTUP OPTIMIZATION: COMMITTED BUT NOT DEPLOYED.**
+See the section below; install ONLY the two updated source files into the
+existing isolated SHADOW Apps Script project and verify in browser.
 
 Parallel testing starts only after the **new shadow Apps Script project**
 has been updated from this SHADOW branch, deployed separately and verified.
@@ -94,6 +103,62 @@ point to these IDs.
    always be visually labeled SHADOW FIELD TEST / NOT LIVE.
 8. Report a verified, NEW shadow URL; no real transactions until owner
    sees the correct module and confirms this separation.
+
+## 4 Dec 2026 — Sales Order initial form readiness / performance fix
+
+**Owner reported** that the screen appears promptly but input fields remain
+unusable for a noticeable period. Source review confirmed the Sales Orders
+HTML used to disable **every input** during two **sequential** Apps Script
+requests: `soSnapshot` then full `paymentSnapshot`. The SO snapshot also
+reread `Item Master` once for each active catalog row and SO line.
+
+**SHADOW SOURCE-ONLY CHANGES (NOT YET DEPLOYED):**
+- `PADOVA_V2_Inventory_Staging.gs`: SO snapshot reuses a single read of
+  the item catalog and active SO line rows; each SO line resolves from
+  in-memory data. Existing write requests still verify live item master
+  contents. New owner-only `paymentAccountChoices` action reads only
+  active account labels, not payment history, allocations, or Cash Book.
+- `PADOVA_V2_Sales_Orders_Staging.html`: initialize the blank SO form
+  immediately; let owner type customer, date, notes, quantities and
+  charges while the catalog is fetching. Keep the Save and product selector
+  disabled until the SO list/catalog is ready. Load account choices
+  independently and leave the DP account selector locked until ready.
+  Preserve typed draft values and custom SO number across refresh.
+  Pending-retry protection and owner authorization remain unchanged.
+- Regression suite: 30 workbook checks plus 17 test cases passed;
+  added explicit assertion for a single Item Master read and account-
+  choices-only startup. Mock browser test verified customer field editable
+  before network responses, Save locked before catalog arrival, Save
+  enabled after SO data even while account choices are pending, and
+  typed customer preserved. These tests do NOT measure real web-app
+  latency or prove the optimization is deployed.
+
+**Deploy / QA:** Work must replace ONLY the two files above in the
+**existing shadow Apps Script project**
+`16eOxJBleeo2wZ7Qnms5Oj9NrO4VLAo9I5isfh_atMlMMHrQpW5aYwROP`,
+not the working fictional pilot, original V2 staging, or official Terminal.
+Keep its owner-only deployment policy. For `/exec`, update the active
+versioned deployment if necessary (saving editor files alone does not
+update an existing versioned `/exec`). Before-and-after check on Sales
+Orders:
+1. The customer/date/notes fields are usable as the SO page appears,
+   while Save and product picker stay locked until catalog is ready.
+2. After SO catalog responds, Save and product picker unlock WITHOUT
+   waiting for Finance payment-account choices.
+3. If the user types a customer and custom SO number during startup,
+   neither is overwritten.
+4. With zero Payment Accounts in this clean shadow environment, the
+   DP account dropdown stays disabled, but the unpaid SO form is usable.
+5. Compare elapsed time for cold/warm page load and for first editable
+   customer field before and after, on same browser/network.
+6. Confirm a safe, owner-created *unpaid* shadow SO if authorized;
+   do not issue a second customer invoice, shipment or real payment.
+7. Verify 30/30 connections and diagnostics still clean; document any
+   remaining waiting time and whether it affects other modules.
+Do NOT infer a network-quality problem or claim a measured speedup until
+the deployed page is tested.
+
+---
 
 ## First field-test scope (no full stock migration prerequisite)
 
