@@ -286,8 +286,10 @@ function v2Lock_(action){
   try{const ss=v2Open_();const result=action(ss);SpreadsheetApp.flush();return result}
   finally{lock.releaseLock()}
 }
-function v2FindItem_(ss,code){
-  const item=v2Rows_(v2Sheet_(ss,'Item Master'),7).find(r=>v2Code_(r[0])===v2Code_(code));
+function v2FindItem_(ss,code,masterRows){
+  // A snapshot can safely reuse one read-only catalog result across all SO lines.
+  // Mutating actions still use a fresh Sheet read when no catalog is supplied.
+  const item=(masterRows||v2Rows_(v2Sheet_(ss,'Item Master'),7)).find(r=>v2Code_(r[0])===v2Code_(code));
   if(!item||String(item[5]).toUpperCase()!=='YES')throw Error('Item not active or not found');
   const type=v2Code_(item[2]).replace(/[ -]/g,'_');
   const itemType=['FINISHED_GOODS','FINISHED_GOOD','FINISHED_PRODUCT'].includes(type)?'FINISHED_GOODS':
@@ -470,10 +472,11 @@ function v2SONumberSuggestion_(ss){
   do{largest++;suggestion='SO-V2-'+String(largest).padStart(3,'0')}while(used.has(suggestion));
   return suggestion;
 }
-function v2SORecord_(ss,row,all){
+function v2SORecord_(ss,row,all,masterRows,soRows){
   const id=String(row[0]);
-  const lines=v2SOActiveLines_(ss,id).map(r=>{
-    const item=v2FindItem_(ss,r[2]),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
+  const rows=soRows||v2SOActiveLines_(ss,id);
+  const lines=rows.filter(r=>String(r[1])===id&&v2Ref_(r[8])!=='REMOVED').map(r=>{
+    const item=v2FindItem_(ss,r[2],masterRows),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
     const shipped=all.dispatches.filter(d=>d.soId===id&&v2Code_(d.itemCode)===v2Code_(item.itemCode)).reduce((n,d)=>n+d.net,0);
     return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),adjustmentReason:String(r[10]||''),shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
   });
@@ -482,8 +485,14 @@ function v2SORecord_(ss,row,all){
 }
 function v2SOSnapshot_(ss){
   const all=v2AllDispatchStats_(ss);
-  const items=v2Rows_(v2Sheet_(ss,'Item Master'),7).filter(r=>v2Ref_(r[5])==='YES').map(r=>v2FindItem_(ss,r[0])).filter(i=>i.itemType==='FINISHED_GOODS').map(i=>({code:i.itemCode,name:i.itemName,unit:i.unit}));
-  const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),13).map(r=>v2SORecord_(ss,r,all)).reverse();
+  const masterRows=v2Rows_(v2Sheet_(ss,'Item Master'),7);
+  const soRows=v2SOLineRows_(ss);
+  const orderRows=v2Rows_(v2Sheet_(ss,'Sales Orders'),13);
+  const items=masterRows.filter(r=>v2Ref_(r[5])==='YES')
+    .map(r=>v2FindItem_(ss,r[0],masterRows))
+    .filter(i=>i.itemType==='FINISHED_GOODS')
+    .map(i=>({code:i.itemCode,name:i.itemName,unit:i.unit}));
+  const orders=orderRows.map(r=>v2SORecord_(ss,r,all,masterRows,soRows)).reverse();
   return {items,orders,suggestedNo:v2SONumberSuggestion_(ss)};
 }
 function v2SOMoney_(value,label,allowNegative){
@@ -800,6 +809,7 @@ function v2OwnerApi(body){
     if(body.action==='dispatchCorrect')return Object.assign({ok:true},v2CorrectDispatch_(body));
     if(body.action==='soSnapshot')return Object.assign({ok:true},v2SOSnapshot_(v2Open_()));
     if(body.action==='saveSO')return v2SaveSO_(body);
+    if(body.action==='paymentAccountChoices')return {ok:true,accounts:v2PayAccounts_(v2Open_())};
     if(body.action==='paymentSnapshot')return Object.assign({ok:true},v2PaymentSnapshot_(v2Open_()));
     if(body.action==='receivePayment')return v2ReceivePayment_(body);
     if(body.action==='reallocatePayment')return v2ReallocatePayment_(body);
