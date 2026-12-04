@@ -75,6 +75,21 @@ function runPadovaFourWorkbookPilot(sourceCode) {
   const suite=String.raw`
     const must=(value,label)=>{if(!value)throw Error('TEST FAILED: '+label)};
     must(setupPadovaV2Staging()==='Staging tables ready','init succeeds');
+    // Shadow Sales Orders startup: one catalog read regardless of item/SO count.
+    const masterBefore=v2Sheet_(v2Open_(),'Item Master');
+    const originalMasterGetRange=masterBefore.getRange;
+    let catalogReads=0;
+    masterBefore.getRange=function(...args){
+      if(args[0]===2&&args[1]===1&&args[3]===7)catalogReads++;
+      return originalMasterGetRange.apply(this,args);
+    };
+    const quickSO=v2OwnerApi({action:'soSnapshot'});
+    masterBefore.getRange=originalMasterGetRange;
+    must(quickSO.ok&&catalogReads===1,
+      'SO snapshot makes one Item Master read rather than a read per catalog item');
+    const lightAccounts=v2OwnerApi({action:'paymentAccountChoices'});
+    must(lightAccounts.ok&&Array.isArray(lightAccounts.accounts)&&lightAccounts.accounts.length===3,
+      'lightweight payment account choices avoid the full payment ledger');
     const pre=checkPadovaV2FourWorkbookPilot();
     must(pre.ok&&pre.checked===30,'all 30 mappings and headers verified: '+JSON.stringify(pre.failures));
     // The default pilot /dev must now be the owner-only Home, not bare JSON.
@@ -362,7 +377,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger','ScriptApp',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger,ScriptApp);
