@@ -75,21 +75,6 @@ function runPadovaFourWorkbookPilot(sourceCode) {
   const suite=String.raw`
     const must=(value,label)=>{if(!value)throw Error('TEST FAILED: '+label)};
     must(setupPadovaV2Staging()==='Staging tables ready','init succeeds');
-    // Shadow Sales Orders startup: one catalog read regardless of item/SO count.
-    const masterBefore=v2Sheet_(v2Open_(),'Item Master');
-    const originalMasterGetRange=masterBefore.getRange;
-    let catalogReads=0;
-    masterBefore.getRange=function(...args){
-      if(args[0]===2&&args[1]===1&&args[3]===7)catalogReads++;
-      return originalMasterGetRange.apply(this,args);
-    };
-    const quickSO=v2OwnerApi({action:'soSnapshot'});
-    masterBefore.getRange=originalMasterGetRange;
-    must(quickSO.ok&&catalogReads===1,
-      'SO snapshot makes one Item Master read rather than a read per catalog item');
-    const lightAccounts=v2OwnerApi({action:'paymentAccountChoices'});
-    must(lightAccounts.ok&&Array.isArray(lightAccounts.accounts)&&lightAccounts.accounts.length===3,
-      'lightweight payment account choices avoid the full payment ledger');
     const pre=checkPadovaV2FourWorkbookPilot();
     must(pre.ok&&pre.checked===30,'all 30 mappings and headers verified: '+JSON.stringify(pre.failures));
     // The default pilot /dev must now be the owner-only Home, not bare JSON.
@@ -107,6 +92,21 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     const inventory=v2Sheet_(ss,'Item Master');
     inventory.appendRow(['TEST-PILLOW','Test Pillow','Finished Goods','pcs',0,'YES','']);
     inventory.appendRow(['TEST-DACRON','Test Dacron','Raw Material','ball',0,'YES','']);
+    // Shadow Sales Orders startup: one catalog read regardless of item/SO count.
+    const masterBefore=v2Sheet_(v2Open_(),'Item Master');
+    const originalMasterGetRange=masterBefore.getRange;
+    let catalogReads=0;
+    masterBefore.getRange=function(...args){
+      if(args[0]===2&&args[1]===1&&args[3]===7)catalogReads++;
+      return originalMasterGetRange.apply(this,args);
+    };
+    const quickSO=v2OwnerApi({action:'soSnapshot'});
+    masterBefore.getRange=originalMasterGetRange;
+    must(quickSO.ok&&catalogReads===1,
+      'SO snapshot makes one Item Master read rather than a read per catalog item');
+    const lightAccounts=v2OwnerApi({action:'paymentAccountChoices'});
+    must(lightAccounts.ok&&Array.isArray(lightAccounts.accounts)&&lightAccounts.accounts.length===3,
+      'lightweight payment account choices avoid the full payment ledger');
     must(v2StockIn_({itemCode:'TEST-PILLOW',qty:10,staffId:'TEST',requestId:'pilot-finished'}).stockAfter===10,'finished production');
     must(v2StockIn_({itemCode:'TEST-DACRON',qty:20,staffId:'TEST',supplierDoc:'V2-TEST-INVOICE',requestId:'pilot-raw'}).stockAfter===20,'raw material receipt');
     const purchase=v2OwnerApi({action:'savePurchase',requestId:'purchase-1',supplier:'DEMO SUPPLIER',invoice:'V2-TEST-INVOICE',itemCode:'TEST-DACRON',stockQty:20,supplierQty:100,supplierUnit:'kg',unitCost:5000,invoiceDate:'2026-12-01'});
