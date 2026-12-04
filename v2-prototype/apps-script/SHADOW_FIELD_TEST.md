@@ -160,6 +160,57 @@ the deployed page is tested.
 
 ---
 
+## 4 Dec 2026 — One-SO payment allocation autofill (SOURCE READY; NOT DEPLOYED)
+
+Owner field-testing observation: recording a partial payment required typing the
+payment received and a second, independent SO allocation. If the owner changed
+the received amount after choosing an SO, the old allocation didn't follow it.
+The old summary showed **negative Unallocated** (e.g. received Rp200,000;
+allocated Rp400,000) without explaining why, and the user reasonably
+misunderstood allocation as the original SO amount.
+
+**Changed ONLY** `PADOVA_V2_Receive_Payment_Staging.html` in the SHADOW
+branch. No finance data, balance, bank account, payment register or backend
+payment semantics changed.
+
+- For a NEW payment with **exactly one selected SO**, the applied amount
+  automatically defaults to min(actual money received, SO balance). This
+  works regardless of whether the owner enters the received amount or
+  chooses the SO first, and stays synchronized when the received amount
+  changes. One entry only for the ordinary partial-payment case.
+- The allocation amount field remains editable; once changed manually it is
+  treated as intentional. Split allocations across multiple SOs are still
+  allowed. The special unallocated advance case remains supported.
+- Correction/edit of an existing payment's allocations is untouched by
+  this single-SO automation (no changes to original Cash Book cash entry).
+- Summary now distinguishes **money actually received**, **payment applied**,
+  **payment not assigned**, and for one SO, **remaining SO balance after
+  this payment**. Over-allocation is displayed as an EXCESS requiring
+  correction, not a mysterious negative `Unallocated`.
+- The original backend rule still rejects applying more money to SOs than
+  was received; no second payment should be created.
+
+**Simulated UI validation PASSED**: unallocated advance; amount-first
+auto allocation of Rp200,000 against due Rp800,000; automatic recalculation
+when changing received to Rp400,000; capping a Rp900,000 payment at
+Rp800,000 due with Rp100,000 unassigned; preservation of intentional
+manual Rp150,000 allocation; explicit Rp150,000 excessive-allocation
+warning when allocated Rp400,000 from Rp250,000 received; and split
+Rp150,000+Rp50,000 between two SOs. Not yet live-browser verified.
+
+**Deploy / QA (only in SHADOW):** Work must install the newest
+`PADOVA_V2_Receive_Payment_Staging.html` into the existing shadow
+project, update the existing SHADOW `/exec` versioned deployment, and
+verify actual interface behavior **without recording a real payment or
+recreating bank accounts just to test it**. Check a single unpaid shadow
+SO with due Rp800,000 and type a hypothetical received Rp200,000 in the
+form WITHOUT saving; confirm Applied auto-fills Rp200,000 and Remaining
+SO balance displays Rp600,000. Verify manual split/advance still work
+in the unsaved form. Do not deploy into the fictional pilot, original
+staging or official Terminal. Keep owner-only access.
+
+---
+
 ## First field-test scope (no full stock migration prerequisite)
 
 Start with **one actual incoming new PADOVA order**, as the event occurs:
