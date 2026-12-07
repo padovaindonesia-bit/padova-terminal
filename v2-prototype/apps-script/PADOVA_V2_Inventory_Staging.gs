@@ -628,20 +628,19 @@ function v2AllDispatchStats_(ss){
   const dispatches=v2DispatchRows_(ss).map(function(r){
     const posted=moves.some(m=>m[4]==='DISPATCH_OUT'&&String(m[8])===String(r[0]));
     const net=posted?v2DispatchNet_(r[0],moves):0;
-    const match=String(r[12]||'').match(/\\|SO_LINE:(SOL-[A-Za-z0-9-]+)$/);
+    const match=String(r[12]||'').match(/(?:^|\|)SO_LINE:(SOL-[A-Za-z0-9-]+)$/);
     return {id:String(r[0]),requestId:String(r[1]),date:r[2],soId:String(r[3]),soNo:String(r[4]),sjNo:String(r[5]),itemCode:String(r[6]),soLineId:match?match[1]:'',qty:Number(r[7])||0,unit:String(r[8]),staff:String(r[9]),evidenceUrl:String(r[11]||''),posted,net};
   });
   return {dispatches,moves};
 }
 function v2Reservations_(ss,all){
-  const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),6).filter(r=>v2Ref_(r[2])==='CONFIRMED');
-  const lines=v2SOLineRows_(ss);
+  const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),6).filter(r=>v2Ref_(r[2])==='CONFIRMED'),lines=v2SOLineRows_(ss);
   const total=new Map(),bySO=new Map();
-  orders.forEach(function(so){
-    lines.filter(line=>String(line[1])===String(so[0])&&v2Ref_(line[8])!=='REMOVED').forEach(function(line){
-      const code=v2Code_(line[2]);
-      const shipped=all.dispatches.filter(d=>d.soId===String(so[0])&&v2Code_(d.itemCode)===code).reduce((n,d)=>n+d.net,0);
-      const remain=Math.max(0,Number(line[3]||0)-shipped);
+  orders.forEach(so=>{
+    const active=lines.filter(l=>String(l[1])===String(so[0])&&v2Ref_(l[8])!=='REMOVED');
+    active.forEach(l=>{
+      const code=v2Code_(l[2]),shipped=v2LineShipped_(all,String(so[0]),String(l[0]),code,active);
+      const remain=Math.max(0,Number(l[3]||0)-shipped);
       total.set(code,(total.get(code)||0)+remain);
       const key=String(so[0])+'|'+code;
       bySO.set(key,(bySO.get(key)||0)+remain);
@@ -655,49 +654,36 @@ function v2Reservations_(ss,all){
  * The dispatch write independently verifies SO, item and stock.
  */
 function v2DispatchChoices_(ss){
-  const all=v2AllDispatchStats_(ss);
-  const bySO=new Map(),shipped=new Map();
-  v2SOLineRows_(ss).filter(r=>v2Ref_(r[8])!=='REMOVED').forEach(function(r){
-    const id=String(r[1]);
-    if(!bySO.has(id))bySO.set(id,[]);
-    bySO.get(id).push(r);
-  });
-  all.dispatches.forEach(function(d){
-    const key=d.soId+'|'+v2Code_(d.itemCode);
-    shipped.set(key,(shipped.get(key)||0)+Number(d.net||0));
-  });
+  const all=v2AllDispatchStats_(ss),lines=v2SOLineRows_(ss);
   const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),6)
     .filter(r=>v2Ref_(r[2])==='CONFIRMED')
-    .map(function(r){
-      const id=String(r[0]);
-      const remaining=(bySO.get(id)||[]).map(l=>Number(l[3]||0)-(shipped.get(id+'|'+v2Code_(l[2]))||0));
+    .map(r=>{
+      const id=String(r[0]),active=lines.filter(l=>String(l[1])===id&&v2Ref_(l[8])!=='REMOVED');
+      const remaining=active.map(l=>Number(l[3]||0)-v2LineShipped_(all,id,String(l[0]),l[2],active));
       return {no:String(r[1]),customer:String(r[3]||''),
         remainingLines:remaining.filter(q=>q>0).length,
         remainingQty:remaining.reduce((n,q)=>n+Math.max(0,q),0)};
     })
-    .filter(o=>o.no&&o.remainingLines>0)
-    .reverse();
+    .filter(o=>o.no&&o.remainingLines>0).reverse();
   return {orders};
 }
 function v2DispatchLookup_(ss,soNo){
   const so=v2SO_(ss,soNo),all=v2AllDispatchStats_(ss),reservation=v2Reservations_(ss,all);
   const lines=v2SOActiveLines_(ss,so.id);
   if(!lines.length)throw Error('Sales Order belum memiliki baris barang');
-  const seen=new Set();
-  const items=lines.map(function(r){
+  const items=lines.map(r=>{
     const item=v2FindItem_(ss,r[2]);
     if(item.itemType!=='FINISHED_GOODS')throw Error('SO dispatch only supports Finished Goods');
-    if(seen.has(v2Code_(item.itemCode)))throw Error('Duplicate item in SO lines; owner must consolidate before dispatch');
-    seen.add(v2Code_(item.itemCode));
     const ordered=Number(r[3]);
     if(!Number.isInteger(ordered)||ordered<=0||v2Ref_(r[4])!==v2Ref_(item.unit))throw Error('Invalid SO quantity or operational unit');
-    const shipped=all.dispatches.filter(d=>d.soId===so.id&&v2Code_(d.itemCode)===v2Code_(item.itemCode)).reduce((n,d)=>n+d.net,0);
+    const shipped=v2LineShipped_(all,so.id,String(r[0]),item.itemCode,lines);
     const remaining=ordered-shipped;
     if(remaining<0)throw Error('Dispatch exceeds SO; owner must review');
-    const onHand=v2Stock_(ss,item);
-    const reserved=reservation.total.get(v2Code_(item.itemCode))||0;
+    const onHand=v2Stock_(ss,item),reserved=reservation.total.get(v2Code_(item.itemCode))||0;
     const thisSO=reservation.bySO.get(so.id+'|'+v2Code_(item.itemCode))||0;
-    return {itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,notes:String(r[5]||''),ordered,shipped,remaining,onHand,reserved,available:onHand-reserved,dispatchable:Math.max(0,Math.min(remaining,onHand-(reserved-thisSO)))};
+    return {soLineId:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,
+      notes:String(r[5]||''),ordered,shipped,remaining,onHand,reserved,available:onHand-reserved,
+      dispatchable:Math.max(0,Math.min(remaining,onHand-(reserved-thisSO)))};
   });
   return {so,items};
 }
@@ -712,7 +698,9 @@ function v2Dispatch_(body,owner){return v2Lock_(function(ss){
   if(!owner&&body.overrideReservation)throw Error('Only owner may override reservations');
   const summary=v2DispatchLookup_(ss,body.soNo),so=summary.so;
   if(so.status!=='CONFIRMED')throw Error('Only CONFIRMED Sales Orders may dispatch');
-  const line=summary.items.find(x=>v2Code_(x.itemCode)===code);
+  const matching=summary.items.filter(x=>v2Code_(x.itemCode)===code);
+  if(matching.length>1)throw Error('Use multi-item Dispatch and select the exact SO line/specification');
+  const line=matching[0];
   if(!line)throw Error('Item does not belong to this Sales Order');
   const existing=v2DispatchRows_(ss).find(r=>String(r[1])===req);
   if(existing){
@@ -731,7 +719,7 @@ function v2Dispatch_(body,owner){return v2Lock_(function(ss){
   if(otherSJ.some(r=>String(r[3])!==so.id))throw Error('Surat Jalan number already belongs to another Sales Order');
   if(otherSJ.some(r=>v2Code_(r[6])===code))throw Error('This item is already recorded on the same Surat Jalan');
   const id=v2DispatchId_(req),item=v2FindItem_(ss,code);
-  v2Sheet_(ss,'Dispatches').appendRow([id,req,new Date(),so.id,so.no,sj,item.itemCode,qty,item.unit,staff,'DISPATCHED',evidence,v2SafeText_(body.notes,200)]);
+  v2Sheet_(ss,'Dispatches').appendRow([id,req,new Date(),so.id,so.no,sj,item.itemCode,qty,item.unit,staff,'DISPATCHED',evidence,'SO_LINE:'+line.soLineId]);
   const movement=v2AppendMovement_(ss,req,item,'DISPATCH_OUT','OUT',qty,id,staff,'Physical departure - SJ '+sj);
   v2InvoiceAfterDispatch_(ss,so.id);
   return {dispatchId:id,movementId:movement.id,duplicate:movement.duplicate,stockAfter:movement.stock,soRemaining:line.remaining-qty};
@@ -752,10 +740,12 @@ function v2DispatchBatch_(body,owner){return v2Lock_(function(ss){
   if(!owner&&override)throw Error('Only owner may override reservations');
   if(!Array.isArray(body.items)||!body.items.length||body.items.length>30)throw Error('Select 1–30 items actually leaving PADOVA');
   const seen=new Set();
-  const items=body.items.map(function(line){
-    const code=v2Code_(line.itemCode),qty=v2Qty_(line.qty);
-    if(!code||seen.has(code)||!Number.isInteger(qty))throw Error('Each dispatched item must be unique and a whole positive quantity');
-    seen.add(code);return {code,qty};
+  const items=body.items.map(line=>{
+    const code=v2Code_(line.itemCode),qty=v2Qty_(line.qty),soLineId=v2SafeText_(line.soLineId||'',90);
+    const key=soLineId||code;
+    if(!code||seen.has(key)||!Number.isInteger(qty))throw Error('Each SO line must be selected once with a whole positive quantity');
+    seen.add(key);
+    return {code,qty,...(soLineId?{soLineId}:{})};
   });
   const prefix='BAT-'+req+'-L';
   const childReq=i=>prefix+(i+1);
@@ -763,7 +753,7 @@ function v2DispatchBatch_(body,owner){return v2Lock_(function(ss){
   const marker='BATCH:'+manifest;
   const allRows=v2DispatchRows_(ss);
   const prior=allRows.filter(r=>String(r[1]).startsWith(prefix));
-  if(prior.some(r=>String(r[12])!==marker||!items.some((_,i)=>childReq(i)===String(r[1]))))
+  if(prior.some(r=>!items.some((it,i)=>childReq(i)===String(r[1])&&String(r[12])===marker+(it.soLineId?'|SO_LINE:'+it.soLineId:''))))
     throw Error('Batch request ID reused with changed items or metadata');
   if(allRows.some(r=>v2Ref_(r[5])===v2Ref_(sj)&&!String(r[1]).startsWith(prefix)))
     throw Error('Surat Jalan number already used by another dispatch batch or entry');
@@ -772,12 +762,16 @@ function v2DispatchBatch_(body,owner){return v2Lock_(function(ss){
   // Validate every unposted item BEFORE appending any new dispatch rows.
   const planned=items.map(function(line,i){
     const ref=childReq(i),current=prior.find(r=>String(r[1])===ref);
-    const target=lookup.items.find(x=>v2Code_(x.itemCode)===line.code);
-    if(!target)throw Error('Item does not belong to this Sales Order: '+line.code);
+    const matches=lookup.items.filter(x=>v2Code_(x.itemCode)===line.code);
+    const target=line.soLineId
+      ?matches.find(x=>String(x.soLineId)===String(line.soLineId))
+      :matches.length===1?matches[0]:null;
+    if(!target)throw Error('Select the exact SO item and specification: '+line.code);
     if(current){
       if(String(current[3])!==lookup.so.id||v2Code_(current[6])!==line.code||
         Number(current[7])!==line.qty||v2Ref_(current[5])!==v2Ref_(sj)||
-        String(current[11]||'')!==evidence||String(current[9]||'')!==staff)
+        String(current[11]||'')!==evidence||String(current[9]||'')!==staff||
+        (line.soLineId&&String(current[12]||'')!==marker+'|SO_LINE:'+line.soLineId))
         throw Error('Saved batch line does not match retry: '+line.code);
     }
     const posted=current&&v2Movement_(ss,ref)&&v2Movement_(ss,ref)[4]==='DISPATCH_OUT';
@@ -786,18 +780,29 @@ function v2DispatchBatch_(body,owner){return v2Lock_(function(ss){
       if(line.qty>target.onHand)throw Error('Insufficient physical stock: '+line.code);
       if(line.qty>target.dispatchable&&!override)throw Error('Stock reserved for another SO: '+line.code);
     }
-    return {ref,current,target,posted,code:line.code,qty:line.qty};
+    return {ref,current,target,posted,code:line.code,qty:line.qty,lineId:line.soLineId||''};
+  });
+  // The same catalog code can represent several custom sizes on one SJ.
+  // Never pass stock preflight by reusing the same physical units for two lines.
+  const needed=new Map();
+  planned.filter(p=>!p.posted).forEach(p=>needed.set(p.code,(needed.get(p.code)||0)+p.qty));
+  needed.forEach((qty,code)=>{
+    const same=lookup.items.find(x=>v2Code_(x.itemCode)===code);
+    const thisSO=lookup.items.filter(x=>v2Code_(x.itemCode)===code).reduce((n,x)=>n+x.remaining,0);
+    const dispatchable=Math.max(0,same.onHand-(same.reserved-thisSO));
+    if(qty>same.onHand)throw Error('Insufficient physical stock for all sizes of '+code);
+    if(qty>dispatchable&&!override)throw Error('Stock reserved for another SO: '+code);
   });
   const sheet=v2Sheet_(ss,'Dispatches'),results=[];
   planned.forEach(function(p){
     const id=p.current?String(p.current[0]):v2DispatchId_(p.ref);
     if(!p.current){
       sheet.appendRow([id,p.ref,new Date(),lookup.so.id,lookup.so.no,sj,p.target.itemCode,
-        p.qty,p.target.unit,staff,'DISPATCHED',evidence,marker]);
+        p.qty,p.target.unit,staff,'DISPATCHED',evidence,marker+(p.lineId?'|SO_LINE:'+p.lineId:'')]);
     }
     const movement=v2AppendMovement_(ss,p.ref,v2FindItem_(ss,p.code),'DISPATCH_OUT','OUT',
       p.qty,id,staff,'Physical departure - SJ '+sj);
-    results.push({itemCode:p.target.itemCode,qty:p.qty,unit:p.target.unit,
+    results.push({soLineId:p.target.soLineId,itemCode:p.target.itemCode,qty:p.qty,unit:p.target.unit,
       dispatchId:id,duplicate:movement.duplicate,stockAfter:movement.stock});
   });
   // Run once after all lines are physically recorded; never invoice a half-saved SJ.
