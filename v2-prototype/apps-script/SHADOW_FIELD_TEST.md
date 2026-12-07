@@ -9,12 +9,12 @@ owner Home links, 77 approved catalog items with zero placeholder stock, all
 registers empty, 0 errors, 0 reviews, owner-only deployment. Real staff token
 and separate staff-identity denial remain unverified.
 
-**4 DEC 2026 SALES ORDER STARTUP OPTIMIZATION: COMMITTED BUT NOT DEPLOYED.**
-See the section below; install ONLY the two updated source files into the
-existing isolated SHADOW Apps Script project and verify in browser.
+**CURRENT SOURCE WORK:** 7 Dec 2026 custom-size Sales Order / Dispatch
+fix is committed but NOT deployed. Earlier dated sections are historical
+setup instructions; use the newest 7 Dec deployment checklist below.
 
-Parallel testing starts only after the **new shadow Apps Script project**
-has been updated from this SHADOW branch, deployed separately and verified.
+The separate shadow application has already been deployed for owner-led
+parallel testing. Continue using it only for non-authoritative mirror records.
 Existing official PADOVA Terminal remains the ONLY operational and accounting
 system. The prior four-workbook **fictional pilot** must remain available and
 unchanged. The original V2 staging project must remain unchanged.
@@ -37,9 +37,8 @@ Folder: https://drive.google.com/drive/folders/19oDc8s_rOBhaSpdz5rTz9PqkkjN9iJCU
 **New standalone script copied for isolated setup:**
 https://script.google.com/d/16eOxJBleeo2wZ7Qnms5Oj9NrO4VLAo9I5isfh_atMlMMHrQpW5aYwROP/edit
 
-This Apps Script file is a COPY of the older pilot app and has NOT yet been
-updated with shadow-specific code. Its name explicitly says DO NOT RUN UNTIL
-CONFIGURED. No verified shadow /dev or /exec URL exists yet.
+This is the separately deployed shadow Apps Script project. Deploy changes to
+its existing /exec version; never overwrite or redirect the fictional pilot.
 
 **Branch:** `padova-v2-shadow-field-test-2026` is separated from
 `padova-v2-four-workbook-pilot`. The branch's Inventory .gs now routes its
@@ -47,7 +46,7 @@ CONFIGURED. No verified shadow /dev or /exec URL exists yet.
 owner-page Home links and the dashboard module links resolve from
 `ScriptApp.getService().getUrl()` of the future SHADOW deployment; they
 must NOT point back to the fictional pilot. The in-memory fixture uses new
-IDs and passes all 30 table checks and 16 regression scenarios.
+IDs and passes all 30 table checks and 19 regression scenarios (as of 7 Dec).
 
 ## Clean baseline already prepared
 
@@ -208,6 +207,85 @@ form WITHOUT saving; confirm Applied auto-fills Rp200,000 and Remaining
 SO balance displays Rp600,000. Verify manual split/advance still work
 in the unsaved form. Do not deploy into the fictional pilot, original
 staging or official Terminal. Keep owner-only access.
+
+---
+
+## 7 Dec 2026 — Duplicate custom-size SO lines (SOURCE FIXED; SHADOW DEPLOYMENT PENDING)
+
+**Field finding:** a real customer order contains two instances of **Kasur
+Rebonded — Custom**, one for **200×200×30 cm (2 pcs × Rp7,200,000 with
+Rp300,000 order-line discount)** and another for **180×200×30 cm (1 pc ×
+Rp6,500,000)**, plus separately priced mattress pads. Sales Orders refused
+to save with the message *"One line per product; combine duplicate quantities."*
+This was an architectural issue: backend SO editing and Dispatch also assumed
+every Item Code could occur only once per SO. Combining these two mattresses
+would lose unit pricing, discount and the delivery specification.
+
+**Latest SHADOW BRANCH source changes — NOT YET DEPLOYED into /exec:**
+
+1. `PADOVA_V2_Sales_Orders_Staging.html` allows the same Item Code on
+   separate SO lines only when a distinct nonempty Item Note identifies
+   each size/specification. Exact duplicate code+spec rows still require
+   consolidation. When editing, each existing line retains its SO Line ID.
+2. `PADOVA_V2_Inventory_Staging.gs` treats **SO Line ID** as the fulfillment
+   identity. New/edited line IDs survive reorder; available quantities and
+   reservations aggregate correctly by Item Code but dispatch quantities
+   are tracked against the corresponding **SO Line ID**, not the shared
+   product code. Multi-item dispatch includes line ID in each request;
+   the existing Dispatches Notes field stores a batch fingerprint plus
+   SO Line ID (NO workbook schema/header changes). Original single-item
+   requests and legacy one-code SOs still have a backward-compatible
+   code-based fallback; ambiguous legacy shipments are blocked.
+3. `PADOVA_V2_Dispatch_Staging.html` displays *both* custom-size rows with
+   independent quantity controls and specifications, and saves their
+   actual SO Line IDs in **one SJ / one confirmation**. For multiple lines
+   with the same catalog code, it validates the **sum** of outgoing
+   quantities against physical stock so the same stock cannot be dispatched
+   twice.
+4. `PADOVA_V2_Invoices_Staging.gs` includes size/specification notes on
+   each item of the shadow-only invoice PDF. Invoices still issue **only
+   after all SO lines have been delivered**.
+5. `four-workbook-pilot.fixture.js` regression now covers **30 workbook
+   checks and 19 scenarios**, including a four-line hypothetical order
+   of **Rp22,310,000**, different sizes and prices with two repeated product
+   codes, reordering an existing SO, adding a different size later,
+   two partial Surat Jalan, final-only invoicing, same-ID retries and
+   combined-stock overdraw rejection. The earlier scenarios also pass.
+   No actual customer order or payment was entered by this code work.
+
+**Important accounting and inventory boundary:** Keeping a shared Item Code
+for custom-sized mattresses means **Current Stock is still aggregated by
+catalog code**, not by mattress size. Line-specific Dispatch prevents order
+fulfillment mixups, but alone cannot establish that physical stock of the
+*correct size* exists. Do not authorize real-world shadow Dispatch until
+the appropriate per-size physical units/production have been confirmed.
+Opening inventory remains unreconciled.
+
+**Deploy / QA — existing SHADOW app ONLY:**
+- Update these **four files together** in the deployed, separate shadow
+  Apps Script project: `PADOVA_V2_Inventory_Staging.gs`,
+  `PADOVA_V2_Sales_Orders_Staging.html`,
+  `PADOVA_V2_Dispatch_Staging.html`,
+  `PADOVA_V2_Invoices_Staging.gs`.
+- Publish a new version to the **existing shadow /exec deployment**, not
+  another Google Apps Script project. Verify owner access and all 30
+  workbook mappings; do not alter live Terminal, original V2 staging or
+  fictional four-workbook pilot.
+- On the browser, reproduce the screenshot scenario in an **UNSAVED
+  draft**. Same custom mattress code, two different Item Note sizes, two
+  prices and discount must produce Rp22,310,000 without the duplicate
+  error. Confirm same code+same size still rejects appropriately. Check
+  existing-SO edit and that all four item notes survive.
+- Inspect a hypothetical matched Dispatch SO under an isolated fixture:
+  all distinct sizes must have separate qty fields, one shared SJ, and
+  no early invoice. Do not invent stock or manually post unrelated
+  transactions to force a browser dispatch.
+- Verify existing owner diagnostics. **Do not click SAVE** on the user's
+  actual SO during QA; its optional DP field would record a real shadow
+  payment into the cash ledger (a mirror transaction). The owner decides
+  when to enter the real order.
+- Return verified shadow /exec URL and results. Call "source updated"
+  and "deployed" separate statuses until actual app is tested.
 
 ---
 
