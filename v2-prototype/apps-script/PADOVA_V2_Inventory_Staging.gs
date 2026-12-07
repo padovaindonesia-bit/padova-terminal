@@ -464,6 +464,16 @@ function v2SO_(ss,number){
 }
 function v2SOLineRows_(ss){return v2Rows_(v2Sheet_(ss,'SO Lines'),11)}
 function v2SOActiveLines_(ss,id){return v2SOLineRows_(ss).filter(r=>String(r[1])===id&&v2Ref_(r[8])!=='REMOVED')}
+/** SO Line ID is the fulfillment identity. An Item Code is only the inventory identity. */
+function v2LineShipped_(all,soId,lineId,code,activeLines){
+  const peers=(activeLines||[]).filter(r=>v2Code_(r[2])===v2Code_(code));
+  const own=all.dispatches.filter(d=>String(d.soId)===String(soId)&&String(d.soLineId||'')===String(lineId));
+  const legacy=all.dispatches.filter(d=>String(d.soId)===String(soId)&&
+    !d.soLineId&&v2Code_(d.itemCode)===v2Code_(code));
+  if(peers.length>1&&legacy.some(d=>d.net!==0))
+    throw Error('Legacy dispatch for duplicate item code cannot identify size; owner must reconcile SO lines');
+  return own.concat(peers.length===1?legacy:[]).reduce((n,d)=>n+Number(d.net||0),0);
+}
 function v2SONumberSuggestion_(ss){
   const used=new Set(v2Rows_(v2Sheet_(ss,'Sales Orders'),13).map(r=>v2Ref_(r[1])));
   let largest=0;
@@ -475,9 +485,10 @@ function v2SONumberSuggestion_(ss){
 function v2SORecord_(ss,row,all,masterRows,soRows){
   const id=String(row[0]);
   const rows=soRows||v2SOActiveLines_(ss,id);
-  const lines=rows.filter(r=>String(r[1])===id&&v2Ref_(r[8])!=='REMOVED').map(r=>{
+  const active=rows.filter(r=>String(r[1])===id&&v2Ref_(r[8])!=='REMOVED');
+  const lines=active.map(r=>{
     const item=v2FindItem_(ss,r[2],masterRows),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
-    const shipped=all.dispatches.filter(d=>d.soId===id&&v2Code_(d.itemCode)===v2Code_(item.itemCode)).reduce((n,d)=>n+d.net,0);
+    const shipped=v2LineShipped_(all,id,String(r[0]),item.itemCode,active);
     return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),adjustmentReason:String(r[10]||''),shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
   });
   const shipping=Number(row[6])||0,other=Number(row[7])||0;
@@ -511,10 +522,9 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const terms=v2Ref_(body.paymentTerms||'');
   if(!['','FULL','DP'].includes(terms))throw Error('Payment terms must be Full, DP or blank');
   if(!Array.isArray(body.items)||!body.items.length||body.items.length>30)throw Error('Add 1–30 order items');
-  const seen=new Set();
   const desired=body.items.map(l=>{
     const item=v2FindItem_(ss,l.itemCode),code=v2Code_(item.itemCode),qty=v2Qty_(l.qty),price=v2SOMoney_(l.price,'item price'),adjustment=v2SOMoney_(l.adjustment,'item adjustment',true);
-    if(item.itemType!=='FINISHED_GOODS'||seen.has(code)||!Number.isInteger(qty))throw Error('Items must be unique finished goods with whole-unit quantities');
+    if(item.itemType!=='FINISHED_GOODS'||!Number.isInteger(qty))throw Error('SO items must be finished goods in whole units');
     if(qty*price+adjustment<0)throw Error('Line total cannot be negative');
     const adjustmentReason=v2SafeText_(l.adjustmentReason,160);
     if(adjustment!==0&&!adjustmentReason){
@@ -524,8 +534,22 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
       const old=v2SOLineRows_(ss).find(r=>String(r[1])===originalId&&v2Code_(r[2])===code);
       if(!old||Number(old[7])!==adjustment)throw Error('Explain the discount or extra charge for '+item.itemName);
     }
-    seen.add(code);
-    return {code:item.itemCode,unit:item.unit,qty,price,adjustment,notes:v2SafeText_(l.notes,160),adjustmentReason:adjustmentReason};
+    const lineId=v2SafeText_(l.lineId||'',90);
+    return {code:item.itemCode,unit:item.unit,qty,price,adjustment,
+      notes:v2SafeText_(l.notes,160),adjustmentReason:adjustmentReason,
+      ...(lineId?{lineId}:{})};
+  });
+  // A custom product may appear more than once when its specifications differ.
+  // Identical codes must have distinct, nonempty notes so dispatchers can distinguish variants.
+  const codes=new Map();
+  desired.forEach(l=>{const code=v2Code_(l.code);codes.set(code,(codes.get(code)||0)+1)});
+  const variantKeys=new Set();
+  desired.forEach(l=>{
+    if(codes.get(v2Code_(l.code))<2)return;
+    if(!v2Ref_(l.notes))throw Error('Enter a different size/specification for each repeated product: '+l.code);
+    const key=v2Code_(l.code)+'|'+v2Ref_(l.notes);
+    if(variantKeys.has(key))throw Error('Same product and same specification repeated; combine those quantities: '+l.code);
+    variantKeys.add(key);
   });
   const total=desired.reduce((n,l)=>n+l.qty*l.price+l.adjustment,0)+shipping+other;
   if(total<0)throw Error('SO total cannot be negative');
@@ -549,11 +573,32 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const all=v2AllDispatchStats_(ss);
   const dispatched=all.dispatches.filter(d=>d.soId===editId).reduce((n,d)=>n+d.net,0);
   if(status==='CANCELLED'&&dispatched>0)throw Error('Cannot cancel an SO with dispatched goods; correct the dispatch first');
-  const oldLines=existing?v2SOLineRows_(ss).filter(r=>String(r[1])===editId):[];
-  for(const l of oldLines){
-    const sent=all.dispatches.filter(d=>d.soId===editId&&v2Code_(d.itemCode)===v2Code_(l[2])).reduce((n,d)=>n+d.net,0);
-    const replacement=desired.find(d=>v2Code_(d.code)===v2Code_(l[2]));
-    if(sent&&(!replacement||replacement.qty<sent))throw Error('Cannot remove or reduce '+l[2]+' below '+sent+' already dispatched');
+  const oldWithRows=v2SOLineRows_(ss).map((r,i)=>({row:r,index:i+2}))
+    .filter(x=>String(x.row[1])===(existing?editId:''));
+  const oldActive=oldWithRows.filter(x=>v2Ref_(x.row[8])!=='REMOVED');
+  const matched=new Set();
+  const planned=desired.map(l=>{
+    let old=null;
+    if(l.lineId){
+      old=oldActive.find(x=>String(x.row[0])===l.lineId);
+      if(!old)throw Error('Sales Order line not found for edit; refresh the SO');
+    }else if(existing){
+      const candidates=oldActive.filter(x=>v2Code_(x.row[2])===v2Code_(l.code));
+      const requested=desired.filter(x=>v2Code_(x.code)===v2Code_(l.code));
+      if(candidates.length===1&&requested.length===1)old=candidates[0];
+      else if(candidates.length)throw Error('Refresh Sales Order; repeated products must carry their individual SO line IDs');
+    }
+    if(old&&matched.has(String(old.row[0])))throw Error('Each SO line must be matched only once');
+    if(old)matched.add(String(old.row[0]));
+    return {line:l,old};
+  });
+  for(const x of oldActive){
+    const previous=x.row;
+    const shipped=v2LineShipped_(all,editId,String(previous[0]),previous[2],oldActive.map(y=>y.row));
+    const next=planned.find(p=>p.old&&String(p.old.row[0])===String(previous[0]))?.line;
+    if(shipped>0&&(!next||next.qty<shipped||v2Code_(next.code)!==v2Code_(previous[2])||
+      v2Ref_(next.notes)!==v2Ref_(previous[5])))
+      throw Error('Cannot remove, change specifications, or reduce a line below already-dispatched quantity');
   }
   const id=existing?String(existing[0]):v2Id_('SO');
   const before=existing?v2SORecord_(ss,existing,all):null;
@@ -561,14 +606,14 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const header=[id,no,status.charAt(0)+status.slice(1).toLowerCase(),customer,date,notes,shipping,other,terms,newRevision,updated,req,payloadHash];
   if(existing)headerSheet.getRange(index+2,1,1,header.length).setValues([header]);
   else headerSheet.appendRow(header);
-  const oldWithRows=v2SOLineRows_(ss).map((r,i)=>({row:r,index:i+2})).filter(x=>String(x.row[1])===id);
-  desired.forEach(l=>{
-    const old=oldWithRows.find(x=>v2Code_(x.row[2])===v2Code_(l.code));
-    const line=[old?String(old.row[0]):v2Id_('SOL'),id,l.code,l.qty,l.unit,l.notes,l.price,l.adjustment,'ACTIVE',updated,l.adjustmentReason];
-    if(old)lineSheet.getRange(old.index,1,1,line.length).setValues([line]);
-    else lineSheet.appendRow(line);
+  planned.forEach(({line:l,old})=>{
+    const record=[old?String(old.row[0]):v2Id_('SOL'),id,l.code,l.qty,l.unit,l.notes,l.price,l.adjustment,'ACTIVE',updated,l.adjustmentReason];
+    if(old)lineSheet.getRange(old.index,1,1,record.length).setValues([record]);
+    else lineSheet.appendRow(record);
   });
-  oldWithRows.filter(x=>!desired.some(l=>v2Code_(l.code)===v2Code_(x.row[2]))).forEach(x=>lineSheet.getRange(x.index,9).setValue('REMOVED'));
+  oldActive.filter(x=>!matched.has(String(x.row[0])))
+    .forEach(x=>lineSheet.getRange(x.index,9).setValue('REMOVED'));
+
   const after=v2SORecord_(ss,header,v2AllDispatchStats_(ss));
   v2Sheet_(ss,'SO Changes').appendRow([v2Id_('SOC'),req,updated,id,no,newRevision,existing?'EDIT':'CREATE',JSON.stringify(before),JSON.stringify(after),'OWNER']);
   return Object.assign({ok:true,soId:id,revision:newRevision,grandTotal:total},v2SOSnapshot_(ss));
@@ -583,7 +628,8 @@ function v2AllDispatchStats_(ss){
   const dispatches=v2DispatchRows_(ss).map(function(r){
     const posted=moves.some(m=>m[4]==='DISPATCH_OUT'&&String(m[8])===String(r[0]));
     const net=posted?v2DispatchNet_(r[0],moves):0;
-    return {id:String(r[0]),requestId:String(r[1]),date:r[2],soId:String(r[3]),soNo:String(r[4]),sjNo:String(r[5]),itemCode:String(r[6]),qty:Number(r[7])||0,unit:String(r[8]),staff:String(r[9]),evidenceUrl:String(r[11]||''),posted,net};
+    const match=String(r[12]||'').match(/\\|SO_LINE:(SOL-[A-Za-z0-9-]+)$/);
+    return {id:String(r[0]),requestId:String(r[1]),date:r[2],soId:String(r[3]),soNo:String(r[4]),sjNo:String(r[5]),itemCode:String(r[6]),soLineId:match?match[1]:'',qty:Number(r[7])||0,unit:String(r[8]),staff:String(r[9]),evidenceUrl:String(r[11]||''),posted,net};
   });
   return {dispatches,moves};
 }
