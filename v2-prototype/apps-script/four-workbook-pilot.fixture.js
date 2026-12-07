@@ -355,6 +355,115 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     inv=v2OwnerApi({action:'invoiceSnapshot'});
     must(inv.invoices.length===5,'one invoice per completed batch SO, no early invoices');
 
+
+    // Custom products: the SAME catalog code is valid in two SO lines
+    // with DIFFERENT sizes, prices and notes. Dispatch tracks SO Line ID.
+    inventory.appendRow(['TEST-CUSTOM-MATTRESS','Test Custom Mattress','Finished Goods','pc',0,'YES','']);
+    inventory.appendRow(['TEST-CUSTOM-PAD','Test Custom Pad','Finished Goods','pc',0,'YES','']);
+    must(v2StockIn_({itemCode:'TEST-CUSTOM-MATTRESS',qty:2,staffId:'TEST',
+      requestId:'custom-mattress-first-two'}).stockAfter===2,'two custom mattresses packed');
+    must(v2StockIn_({itemCode:'TEST-CUSTOM-PAD',qty:3,staffId:'TEST',
+      requestId:'custom-pad-three'}).stockAfter===3,'three custom pads packed');
+    const customLines=[
+      {itemCode:'TEST-CUSTOM-MATTRESS',qty:2,price:7200000,adjustment:-300000,
+        adjustmentReason:'Customer discount',notes:'200X200X30CM'},
+      {itemCode:'TEST-CUSTOM-MATTRESS',qty:1,price:6500000,adjustment:0,notes:'180X200X30CM'},
+      {itemCode:'TEST-CUSTOM-PAD',qty:2,price:580000,adjustment:0,notes:'200X200CM'},
+      {itemCode:'TEST-CUSTOM-PAD',qty:1,price:550000,adjustment:0,notes:'180X200CM'}
+    ];
+    const customSOReq={action:'saveSO',requestId:'custom-size-so',
+      soNo:'SO-TEST-CUSTOM-SIZES',customer:'FICTIONAL SIZE ORDER',
+      status:'Confirmed',orderDate:'2026-12-01',items:customLines,shipping:0,other:0};
+    const customSO=v2OwnerApi(customSOReq);
+    must(customSO.ok&&customSO.grandTotal===22310000,'four custom-size SO lines total Rp22,310,000');
+    const customBefore=v2OwnerApi({action:'soSnapshot'}).orders
+      .find(o=>o.no==='SO-TEST-CUSTOM-SIZES');
+    must(customBefore&&customBefore.items.length===4&&
+      new Set(customBefore.items.map(l=>l.id)).size===4&&
+      customBefore.items.filter(l=>l.itemCode==='TEST-CUSTOM-MATTRESS').length===2,
+      'each custom size has an independent persistent SO line ID');
+    const duplicateSpec=v2OwnerApi({...customSOReq,requestId:'custom-duplicate-bad',
+      soNo:'SO-TEST-CUSTOM-BAD',
+      items:[customLines[0],{...customLines[1],notes:'200X200X30CM'}]});
+    must(!duplicateSpec.ok&&/specification repeated|same specification/i.test(duplicateSpec.message),
+      'same catalog code and same size must be combined, not duplicated');
+    const customEdit=v2OwnerApi({...customSOReq,requestId:'custom-size-edit',
+      soId:customBefore.id,expectedRevision:customBefore.revision,
+      items:customBefore.items.slice().reverse().map(l=>({
+        lineId:l.id,itemCode:l.itemCode,qty:l.qty,price:l.price,notes:l.notes,
+        adjustment:l.adjustment,adjustmentReason:l.adjustmentReason
+      }))});
+    must(customEdit.ok,'editing and reordering custom sizes preserves four separate lines');
+    const customEdited=v2OwnerApi({action:'soSnapshot'}).orders
+      .find(o=>o.no==='SO-TEST-CUSTOM-SIZES');
+    must(new Set(customEdited.items.map(l=>l.id)).size===4&&
+      customEdited.items.every(l=>customBefore.items.some(p=>p.id===l.id&&p.notes===l.notes)),
+      'SO line IDs and specifications survive edit and reorder');
+    const customLookup=v2OwnerApi({action:'dispatchLookup',soNo:'SO-TEST-CUSTOM-SIZES'});
+    must(customLookup.ok&&customLookup.items.length===4&&
+      customLookup.items.every(l=>l.soLineId&&l.remaining===l.ordered),
+      'dispatch presents all four custom specifications independently');
+    const mat200=customLookup.items.find(l=>l.notes==='200X200X30CM'),
+      mat180=customLookup.items.find(l=>l.notes==='180X200X30CM'),
+      pad200=customLookup.items.find(l=>l.notes==='200X200CM'),
+      pad180=customLookup.items.find(l=>l.notes==='180X200CM');
+    must(mat200&&mat180&&pad200&&pad180,'all variants visible');
+    must(v2Reservations_(ss,v2AllDispatchStats_(ss)).total.get('TEST-CUSTOM-MATTRESS')===3,
+      'reservation counts three mattresses, not six');
+    const customStartCount=v2DispatchRows_(ss).length;
+    const tooMuchTogether=v2OwnerApi({action:'dispatchBatchConfirm',
+      requestId:'custom-overstock-test',soNo:'SO-TEST-CUSTOM-SIZES',
+      sjNo:'SJ-TEST-CUSTOM-OVER',staffId:'OWNER',items:[
+        {soLineId:mat200.soLineId,itemCode:mat200.itemCode,qty:2},
+        {soLineId:mat180.soLineId,itemCode:mat180.itemCode,qty:1}
+      ]});
+    must(!tooMuchTogether.ok&&/Insufficient physical stock for all sizes/.test(tooMuchTogether.message)&&
+      v2DispatchRows_(ss).length===customStartCount,
+      'combined stock preflight blocks two sizes consuming the same 2 units twice');
+    must(v2StockIn_({itemCode:'TEST-CUSTOM-MATTRESS',qty:1,staffId:'TEST',
+      requestId:'custom-mattress-third'}).stockAfter===3,'third mattress packed');
+    const customFirst={action:'dispatchBatchConfirm',requestId:'custom-size-sj-1',
+      soNo:'SO-TEST-CUSTOM-SIZES',sjNo:'SJ-TEST-CUSTOM-1',staffId:'OWNER',
+      items:[
+        {itemCode:mat200.itemCode,soLineId:mat200.soLineId,qty:1},
+        {itemCode:mat180.itemCode,soLineId:mat180.soLineId,qty:1},
+        {itemCode:pad200.itemCode,soLineId:pad200.soLineId,qty:1},
+        {itemCode:pad180.itemCode,soLineId:pad180.soLineId,qty:1}
+      ]};
+    const c1=v2OwnerApi(customFirst);
+    must(c1.ok&&c1.soRemaining===2,'first multi-size SJ ships two mattress sizes plus pads');
+    const afterCustomFirst=v2OwnerApi({action:'dispatchLookup',soNo:'SO-TEST-CUSTOM-SIZES'});
+    must(afterCustomFirst.items.find(l=>l.soLineId===mat200.soLineId).remaining===1&&
+      afterCustomFirst.items.find(l=>l.soLineId===mat180.soLineId).remaining===0&&
+      afterCustomFirst.items.find(l=>l.soLineId===pad200.soLineId).remaining===1&&
+      afterCustomFirst.items.find(l=>l.soLineId===pad180.soLineId).remaining===0,
+      'first SJ updates each custom-size line independently');
+    must(!v2OwnerApi({action:'invoiceSnapshot'}).invoices.some(i=>i.soNo==='SO-TEST-CUSTOM-SIZES'),
+      'first partially fulfilled custom-size SJ does not invoice');
+    const customSecond={action:'dispatchBatchConfirm',requestId:'custom-size-sj-2',
+      soNo:'SO-TEST-CUSTOM-SIZES',sjNo:'SJ-TEST-CUSTOM-2',staffId:'OWNER',
+      items:[
+        {itemCode:mat200.itemCode,soLineId:mat200.soLineId,qty:1},
+        {itemCode:pad200.itemCode,soLineId:pad200.soLineId,qty:1}
+      ]};
+    const c2=v2OwnerApi(customSecond);
+    must(c2.ok&&c2.soRemaining===0,'final custom-size SJ completes exact outstanding lines');
+    const customInv=v2OwnerApi({action:'invoiceSnapshot'}).invoices.filter(i=>i.soNo==='SO-TEST-CUSTOM-SIZES');
+    must(customInv.length===1&&customInv[0].grandTotal===22310000&&
+      customInv[0].lines.length===4&&
+      customInv[0].lines.some(l=>l.notes==='200X200X30CM'&&l.price===7200000)&&
+      customInv[0].lines.some(l=>l.notes==='180X200X30CM'&&l.price===6500000),
+      'one final invoice preserves both custom mattress sizes and their distinct prices');
+    const retryCustom=v2OwnerApi(customSecond);
+    must(retryCustom.ok&&retryCustom.duplicate&&
+      v2OwnerApi({action:'invoiceSnapshot'}).invoices.filter(i=>i.soNo==='SO-TEST-CUSTOM-SIZES').length===1&&
+      v2DispatchRows_(ss).length===customStartCount+6,
+      'exact same custom-size SJ retry never duplicates stock or invoice');
+    const overline=v2OwnerApi({...customSecond,requestId:'custom-extra-sj',
+      sjNo:'SJ-TEST-CUSTOM-EXTRA'});
+    must(!overline.ok,'cannot dispatch already fulfilled custom line');
+    inv=v2OwnerApi({action:'invoiceSnapshot'});
+    must(inv.invoices.length===6,'six completed fictional invoices including custom-size SO');
     must(v2Sheet_(ss,'Purchasing').getParent().getId()===V2_SPLIT_BOOK_IDS.purchasing,'purchase routing');
     must(v2Sheet_(ss,'Cash Book').getParent().getId()===V2_SPLIT_BOOK_IDS.finance,'cash routing');
     must(v2Sheet_(ss,'Dispatches').getParent().getId()===V2_SPLIT_BOOK_IDS.sales,'dispatch routing');
@@ -377,7 +486,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list','same-SKU custom-size SO lines, partial shipment, final invoice and combined-stock guard']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger','ScriptApp',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger,ScriptApp);
