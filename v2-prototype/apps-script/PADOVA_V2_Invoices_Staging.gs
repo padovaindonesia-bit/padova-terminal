@@ -141,7 +141,10 @@ function v2InvoicePdf_(body){
   const ss=v2Open_(),record=v2InvoiceSnapshot_(ss).invoices.find(i=>i.id===String(body.invoiceId||''));
   if(!record)throw Error('Invoice not found');
   const fmt=n=>'Rp '+Number(n).toLocaleString('id-ID'),esc=v2InvoiceEsc_;
-  const itemRows=record.lines.map(l=>'<tr><td>'+esc(l.itemName||l.itemCode)+'</td><td>'+Number(l.qty)+' '+esc(l.unit)+'</td><td class="money">'+fmt(l.price)+'</td><td class="money">'+fmt(l.adjustment)+'</td><td class="money">'+fmt(l.lineTotal)+'</td></tr>').join('');
+  const itemRows=record.lines.map(l=>'<tr><td>'+esc(l.itemName||l.itemCode)+
+    (l.notes?'<div class="small">Spesifikasi: '+esc(l.notes)+'</div>':'')+
+    '</td><td>'+Number(l.qty)+' '+esc(l.unit)+'</td><td class="money">'+fmt(l.price)+
+    '</td><td class="money">'+fmt(l.adjustment)+'</td><td class="money">'+fmt(l.lineTotal)+'</td></tr>').join('');
   const payments=record.paymentsAtIssue.map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+esc(p.receiptNo)+'</td><td class="money">'+fmt(p.amount)+'</td></tr>').join('');
   const html='<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:17mm}body{font:12px Arial,sans-serif;color:#233d48}.brand{font-weight:bold;font-size:25px;color:#1b6554}.sub{font-size:10px;color:#6f858a}.test{background:#fff1d5;color:#96650c;font-weight:bold;padding:7px;text-align:center;margin:14px 0}h1{font-size:20px;margin:17px 0}table{width:100%;border-collapse:collapse;margin:15px 0}td,th{text-align:left;border-bottom:1px solid #dce6e9;padding:7px 5px;vertical-align:top}.money{text-align:right;white-space:nowrap}.totals{margin-left:auto;width:53%;min-width:250px}.totals td{padding:7px}.grand{font-weight:bold;background:#e8f4ef}.small{font-size:10px;color:#697f87}.footer{border-top:1px solid #dce6e9;padding-top:12px;margin-top:32px}</style></head><body>'+
     '<div class="brand">PADOVA</div><div class="sub">Bedding Essentials · Comfort You Can Trust, Quality You Can Feel.</div><div class="test">TEST ONLY — NOT A COMMERCIAL TAX INVOICE</div>'+
