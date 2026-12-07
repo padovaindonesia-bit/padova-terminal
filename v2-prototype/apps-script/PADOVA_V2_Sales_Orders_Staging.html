@@ -55,7 +55,7 @@
         <div class="section">
           <div class="row" style="justify-content:space-between"><h2>Items</h2><button id="addLine" class="light">+ ADD ITEM</button></div>
           <div id="lines"></div>
-          <div class="muted">Choose Discount or Extra charge, enter a positive Rupiah amount and state the reason. The selected Product controls future inventory deduction—do not use Item note to substitute a different product.</div>
+          <div class="muted">Choose Discount or Extra charge, enter a positive Rupiah amount and state the reason. Custom-size products can appear on separate lines when each line has a distinct size/specification. The item note identifies each size for Dispatch and Invoice.</div>
         </div>
         <div class="section"><h2>Order-wide details</h2>
           <div class="three">
@@ -103,7 +103,7 @@
     function notify(txt,kind='ok'){$('statusMessage').textContent=txt;$('statusMessage').className='status'+(kind==='ok'?'':' '+kind)}
     function newLine(data={}){
       const a=Number(data.adjustment)||0;
-      return {itemCode:data.itemCode||'',qty:data.qty??1,price:data.price??'',
+      return {lineId:data.id||data.lineId||'',itemCode:data.itemCode||'',qty:data.qty??1,price:data.price??'',
         adjustment:a,adjustmentType:a<0?'discount':a>0?'extra':'none',
         adjustmentAmount:a===0?'':Math.abs(a),adjustmentReason:data.adjustmentReason||'',
         notes:data.notes||'',shipped:data.shipped||0};
@@ -210,12 +210,22 @@
         const adjustment=l.adjustmentType==='discount'?-amt:l.adjustmentType==='extra'?amt:0;
         if(adjustment!==0&&!String(l.adjustmentReason||'').trim())throw Error('Please give the reason for the adjustment.');
         return {itemCode:l.itemCode,qty:Number(l.qty),price:l.price===''?'':Number(l.price),
-          adjustment,adjustmentReason:adjustment===0?'':String(l.adjustmentReason||'').trim(),notes:l.notes};
+          adjustment,adjustmentReason:adjustment===0?'':String(l.adjustmentReason||'').trim(),notes:l.notes,
+          ...(l.lineId?{lineId:l.lineId}:{})};
       });
       if(items.some(l=>!l.itemCode||!Number.isSafeInteger(l.qty)||l.qty<=0||l.price===''||l.price<0))
         throw Error('Choose each product and enter a whole quantity and unit price (0 is allowed).');
-      if(new Set(items.map(l=>l.itemCode)).size!==items.length)
-        throw Error('One line per product; combine duplicate quantities.');
+      const seenVariants=new Set();
+      const counts=new Map();
+      items.forEach(l=>counts.set(l.itemCode,(counts.get(l.itemCode)||0)+1));
+      for(const l of items){
+        if(counts.get(l.itemCode)<2)continue;
+        const spec=String(l.notes||'').trim().toUpperCase().replace(/\s+/g,' ');
+        if(!spec)throw Error('Enter a size/specification in Item note for each repeated custom product.');
+        const key=l.itemCode+'|'+spec;
+        if(seenVariants.has(key))throw Error('Same product and specification entered twice. Combine identical items.');
+        seenVariants.add(key);
+      }
       const total=items.reduce((n,l)=>n+l.qty*l.price+l.adjustment,0)+(Number($('shipping').value)||0)+(Number($('other').value)||0);
       if(total<0)throw Error('SO total cannot be negative.');
       const order={action:'saveSO',requestId:crypto.randomUUID(),soId:editId,
