@@ -531,7 +531,8 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
       // Historic orders may predate the dedicated adjustment reason field.
       // Do not block an unrelated edit unless the adjustment itself changes.
       const originalId=String(body.soId||'');
-      const old=v2SOLineRows_(ss).find(r=>String(r[1])===originalId&&v2Code_(r[2])===code);
+      const old=v2SOLineRows_(ss).find(r=>String(r[1])===originalId&&
+        (l.lineId?String(r[0])===String(l.lineId):v2Code_(r[2])===code));
       if(!old||Number(old[7])!==adjustment)throw Error('Explain the discount or extra charge for '+item.itemName);
     }
     const lineId=v2SafeText_(l.lineId||'',90);
@@ -586,7 +587,11 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
       const candidates=oldActive.filter(x=>v2Code_(x.row[2])===v2Code_(l.code));
       const requested=desired.filter(x=>v2Code_(x.code)===v2Code_(l.code));
       if(candidates.length===1&&requested.length===1)old=candidates[0];
-      else if(candidates.length)throw Error('Refresh Sales Order; repeated products must carry their individual SO line IDs');
+      else if(candidates.length&&requested.some(x=>x.lineId&&
+        candidates.some(c=>String(c.row[0])===x.lineId))){
+        // Another explicit line ID claims the existing variant: this is a NEW size.
+        old=null;
+      }else if(candidates.length)throw Error('Refresh Sales Order; repeated products must carry their individual SO line IDs');
     }
     if(old&&matched.has(String(old.row[0])))throw Error('Each SO line must be matched only once');
     if(old)matched.add(String(old.row[0]));
