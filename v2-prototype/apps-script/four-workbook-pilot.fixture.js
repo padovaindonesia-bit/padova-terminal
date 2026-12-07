@@ -356,6 +356,27 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     must(inv.invoices.length===5,'one invoice per completed batch SO, no early invoices');
 
 
+    // Editing an existing SO may add another custom size to the SAME code.
+    const pendingOne=v2OwnerApi({action:'saveSO',requestId:'custom-pending-one',
+      soNo:'SO-TEST-ADD-SIZE',customer:'FICTIONAL ADD SIZE',status:'Pending',
+      orderDate:'2026-12-01',items:[{itemCode:'TEST-PILLOW',qty:1,price:120000,
+      adjustment:0,notes:'70X50CM'}],shipping:0,other:0});
+    must(pendingOne.ok,'single custom-size line saved on a pending SO');
+    const pendingBefore=v2OwnerApi({action:'soSnapshot'}).orders.find(o=>o.no==='SO-TEST-ADD-SIZE');
+    const addedSize=v2OwnerApi({action:'saveSO',requestId:'custom-pending-second',
+      soId:pendingBefore.id,expectedRevision:pendingBefore.revision,
+      soNo:'SO-TEST-ADD-SIZE',customer:'FICTIONAL ADD SIZE',status:'Pending',
+      orderDate:'2026-12-01',items:[
+        {lineId:pendingBefore.items[0].id,itemCode:'TEST-PILLOW',
+          qty:1,price:120000,adjustment:0,notes:'70X50CM'},
+        {itemCode:'TEST-PILLOW',qty:2,price:140000,adjustment:0,notes:'75X50CM'}
+      ],shipping:0,other:0});
+    must(addedSize.ok,'adding new size to existing SO does not overwrite first line');
+    const pendingAfter=v2OwnerApi({action:'soSnapshot'}).orders.find(o=>o.no==='SO-TEST-ADD-SIZE');
+    must(pendingAfter.items.length===2&&pendingAfter.items[0].id===pendingBefore.items[0].id&&
+      pendingAfter.items[1].id!==pendingAfter.items[0].id&&pendingAfter.grandTotal===400000,
+      'both sizes survive SO edit with separate prices and line IDs');
+
     // Custom products: the SAME catalog code is valid in two SO lines
     // with DIFFERENT sizes, prices and notes. Dispatch tracks SO Line ID.
     inventory.appendRow(['TEST-CUSTOM-MATTRESS','Test Custom Mattress','Finished Goods','pc',0,'YES','']);
@@ -486,7 +507,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
       testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
-        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list','same-SKU custom-size SO lines, partial shipment, final invoice and combined-stock guard']};
+        'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list','same-SKU custom-size SO lines, partial shipment, final invoice and combined-stock guard','adding a second size to an existing SO retains the original line']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger','ScriptApp',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger,ScriptApp);
