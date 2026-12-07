@@ -101,14 +101,14 @@
     for(const id of ['staffId','soFilter','sjNo','evidence','override'])$(id).disabled=blocked()||(id==='soFilter'&&!enabled());
     $('soNo').disabled=blocked()||!enabled()||!choicesLoaded||!soChoices.length;
     $('refreshSO').disabled=blocked()||!enabled();$('confirmDispatch').disabled=blocked()||!so;
-    document.querySelectorAll('[data-dispatch-code]').forEach(el=>el.disabled=blocked());
+    document.querySelectorAll('[data-dispatch-line]').forEach(el=>el.disabled=blocked());
     $('retry').disabled=busy||!enabled();$('discard').disabled=busy;
   }
   function showPending(){
     $('pending').style.display=pending?'block':'none';
     $('pendingDetail').textContent=pending
       ?pending.action==='dispatchBatchConfirm'
-        ?pending.soNo+' · SJ '+pending.sjNo+' · '+pending.items.map(x=>x.itemCode+': '+x.qty).join(', ')+' · ID '+pending.requestId
+        ?pending.soNo+' · SJ '+pending.sjNo+' · '+pending.items.map(x=>x.itemCode+(x.soLineId?' ['+x.soLineId+']':'')+': '+x.qty).join(', ')+' · ID '+pending.requestId
         :pending.soNo+' · SJ '+pending.sjNo+' · '+pending.itemCode+': '+pending.qty+' '+pending.unit+' · ID '+pending.requestId
       :'';
     renderLock();
@@ -165,17 +165,18 @@
   }
   function shipmentLines(){
     if(!so)return [];
-    const inputByCode=new Map(Array.from(document.querySelectorAll('[data-dispatch-code]'))
-      .map(el=>[el.dataset.dispatchCode,el]));
+    const inputByLine=new Map(Array.from(document.querySelectorAll('[data-dispatch-line]'))
+      .map(el=>[el.dataset.dispatchLine,el]));
     return so.items.filter(item=>item.remaining>0).map(item=>({
-      item,raw:inputByCode.get(item.itemCode)?.value??''
+      item,raw:inputByLine.get(item.soLineId||item.itemCode)?.value??''
     }));
   }
   function updateShipmentSummary(){
     const lines=shipmentLines(),included=lines.filter(x=>x.raw!==''&&Number(x.raw)>0);
     $('dispatchSummary').hidden=!so;
     if(so)$('dispatchSummary').textContent=included.length
-      ?'Akan dikirim pada 1 Surat Jalan: '+included.map(x=>x.item.itemName+' ('+x.raw+' '+x.item.unit+')').join(' · ')
+      ?'Akan dikirim pada 1 Surat Jalan: '+included.map(x=>x.item.itemName+
+        (x.item.notes?' ['+x.item.notes+']':'')+' ('+x.raw+' '+x.item.unit+')').join(' · ')
       :'Belum ada jumlah barang keluar. Isi jumlah untuk setiap barang yang dikirim.';
   }
   function renderItems(){
@@ -202,7 +203,7 @@
       const label=document.createElement('label');label.htmlFor='dispatch-qty-'+i;label.textContent='Jumlah keluar ('+item.unit+')';
       const input=document.createElement('input');input.id='dispatch-qty-'+i;input.type='number';
       input.inputMode='numeric';input.step='1';input.min='0';input.max=String(item.remaining);
-      input.placeholder='0';input.dataset.dispatchCode=item.itemCode;
+      input.placeholder='0';input.dataset.dispatchLine=item.soLineId||item.itemCode;
       input.addEventListener('input',updateShipmentSummary);
       quantity.appendChild(label);quantity.appendChild(input);
       row.appendChild(info);row.appendChild(quantity);box.appendChild(row);
@@ -240,7 +241,7 @@
       requireDevice();busy=true;renderLock();const r=await rpc(pending);
       if(!r?.ok)throw Error(r?.message||'Gagal menyimpan pengiriman');
       const msg=pending.action==='dispatchBatchConfirm'
-        ?'Tersimpan bersama: SJ '+pending.sjNo+' · '+r.items.length+' jenis barang · sisa SO '+r.soRemaining+
+        ?'Tersimpan bersama: SJ '+pending.sjNo+' · '+r.items.length+' baris barang · sisa SO '+r.soRemaining+
           (r.invoicePending?' · Pengiriman selesai; invoice perlu diperiksa owner.':'')+
           (r.duplicate?' · Retry dikenali; tidak ada pengurangan stok ganda.':'')+
           ' Siap untuk pengiriman berikutnya.'
@@ -268,11 +269,17 @@
         if(qty>x.item.dispatchable&&!$('override').checked)throw Error('Stok sudah dipesan SO lain: '+x.item.itemName);
       }
       const items=lines.filter(x=>x.raw!==''&&Number(x.raw)>0)
-        .map(x=>({itemCode:x.item.itemCode,qty:Number(x.raw)}));
+        .map(x=>({itemCode:x.item.itemCode,soLineId:x.item.soLineId,qty:Number(x.raw)}));
+      const totalByCode=new Map();
+      for(const item of items)totalByCode.set(item.itemCode,(totalByCode.get(item.itemCode)||0)+item.qty);
+      for(const [code,total] of totalByCode){
+        const peer=so.items.find(x=>x.itemCode===code);
+        if(total>peer.onHand)throw Error('Stok fisik total tidak cukup untuk semua ukuran: '+peer.itemName);
+      }
       if(!items.length)throw Error('Isi jumlah keluar minimal untuk satu barang.');
       const details=items.map(x=>{
-        const product=so.items.find(l=>l.itemCode===x.itemCode);
-        return product.itemName+': '+x.qty+' '+product.unit;
+        const product=so.items.find(l=>String(l.soLineId)===String(x.soLineId));
+        return product.itemName+(product.notes?' ('+product.notes+')':'')+': '+x.qty+' '+product.unit;
       }).join('\n');
       if(!confirm('Konfirmasi barang yang BENAR-BENAR keluar?\nSO: '+so.so.no+'\nSJ: '+sjNo+'\n'+details))return;
       pending={action:'dispatchBatchConfirm',soNo:so.so.no,items,sjNo,staffId,evidenceUrl,
