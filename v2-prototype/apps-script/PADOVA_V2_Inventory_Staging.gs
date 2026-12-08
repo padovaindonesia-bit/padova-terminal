@@ -474,8 +474,8 @@ function v2LineShipped_(all,soId,lineId,code,activeLines){
     throw Error('Legacy dispatch for duplicate item code cannot identify size; owner must reconcile SO lines');
   return own.concat(peers.length===1?legacy:[]).reduce((n,d)=>n+Number(d.net||0),0);
 }
-function v2SONumberSuggestion_(ss){
-  const used=new Set(v2Rows_(v2Sheet_(ss,'Sales Orders'),13).map(r=>v2Ref_(r[1])));
+function v2SONumberSuggestion_(ss,orderRows){
+  const used=new Set((orderRows||v2Rows_(v2Sheet_(ss,'Sales Orders'),13)).map(r=>v2Ref_(r[1])));
   let largest=0;
   used.forEach(no=>{const m=no.match(/^SO-V2-(\d+)$/);if(m)largest=Math.max(largest,Number(m[1]))});
   let suggestion;
@@ -494,23 +494,58 @@ function v2SORecord_(ss,row,all,masterRows,soRows){
   const shipping=Number(row[6])||0,other=Number(row[7])||0;
   return {id,no:String(row[1]),status:v2Ref_(row[2]),customer:String(row[3]||''),date:row[4] instanceof Date?Utilities.formatDate(row[4],'Asia/Jakarta','yyyy-MM-dd'):String(row[4]||''),notes:String(row[5]||''),shipping,other,paymentTerms:String(row[8]||''),revision:Number(row[9])||0,items:lines,grandTotal:lines.reduce((n,l)=>n+l.lineTotal,0)+shipping+other};
 }
-function v2SOSnapshot_(ss){
-  const all=v2AllDispatchStats_(ss);
-  const masterRows=v2Rows_(v2Sheet_(ss,'Item Master'),7);
+function v2SOSnapshot_(ss,all,masterRows){
+  all=all||v2AllDispatchStats_(ss);
+  masterRows=masterRows||v2Rows_(v2Sheet_(ss,'Item Master'),7);
   const soRows=v2SOLineRows_(ss);
   const orderRows=v2Rows_(v2Sheet_(ss,'Sales Orders'),13);
   const items=masterRows.filter(r=>v2Ref_(r[5])==='YES')
     .map(r=>v2FindItem_(ss,r[0],masterRows))
     .filter(i=>i.itemType==='FINISHED_GOODS')
     .map(i=>({code:i.itemCode,name:i.itemName,unit:i.unit}));
-  const orders=orderRows.map(r=>v2SORecord_(ss,r,all,masterRows,soRows)).reverse();
-  return {items,orders,suggestedNo:v2SONumberSuggestion_(ss)};
+  const linesByOrder=new Map(), dispatchByOrder=new Map();
+  for(const row of soRows){
+    const id=String(row[1]);
+    if(!linesByOrder.has(id))linesByOrder.set(id,[]);
+    linesByOrder.get(id).push(row);
+  }
+  for(const dispatch of all.dispatches){
+    const id=String(dispatch.soId);
+    if(!dispatchByOrder.has(id))dispatchByOrder.set(id,[]);
+    dispatchByOrder.get(id).push(dispatch);
+  }
+  const orders=orderRows.map(row=>{
+    const id=String(row[0]);
+    return v2SORecord_(ss,row,{dispatches:dispatchByOrder.get(id)||[]},masterRows,linesByOrder.get(id)||[]);
+  }).reverse();
+  return {items,orders,suggestedNo:v2SONumberSuggestion_(ss,orderRows)};
 }
 function v2SOMoney_(value,label,allowNegative){
   if(value===''||value===null||value===undefined)return 0;
   const n=Number(value);
   if(!Number.isFinite(n)||(!allowNegative&&n<0)||Math.abs(n)>1e12)throw Error('Invalid '+label);
   return n;
+}
+// Inspect the exact browser request before allowing an uncertain save to resume.
+function v2CheckPendingSO_(body){
+  const ss=v2Open_(),req=String(body.requestId||''),no=v2Ref_(body.soNo);
+  if(!req||!no)throw Error('Missing pending request ID or SO number');
+  const headers=v2Rows_(v2Sheet_(ss,'Sales Orders'),13);
+  const changes=v2Rows_(v2Sheet_(ss,'SO Changes'),10);
+  const byRequest=headers.filter(r=>String(r[11])===req);
+  const byNumber=headers.filter(r=>v2Ref_(r[1])===no);
+  const audit=changes.filter(r=>String(r[1])===req);
+  const linked=byRequest.length===1&&byNumber.length===1&&byNumber[0]===byRequest[0]&&
+    audit.length===1&&String(audit[0][3])===String(byRequest[0][0])&&v2Ref_(audit[0][4])===no;
+  const cleanEdit=body.soId&&byNumber.length===1&&String(byNumber[0][0])===String(body.soId)&&
+    Number(byNumber[0][9])===Number(body.expectedRevision);
+  const absent=!byRequest.length&&!audit.length&&(body.soId?cleanEdit:!byNumber.length);
+  const payments=body.paymentRequestId?v2Rows_(v2Sheet_(ss,'Payments'),21)
+    .filter(r=>String(r[2])===String(body.paymentRequestId)):[];
+  const safe=!!((linked||(absent&&body.phase==='so'))&&payments.length<=1&&(!payments.length||linked));
+  return {ok:true,safe,detail:'SO '+body.soNo+' · '+req+' · matching headers '+byRequest.length+
+    ', SO Changes '+audit.length+', payment requests '+payments.length+
+    (safe?'. Use RETRY PENDING STEP.':'. Stop and reconcile before retrying.')};
 }
 function v2SaveSO_(body){return v2Lock_(function(ss){
   const req=String(body.requestId||'');
@@ -522,8 +557,10 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const terms=v2Ref_(body.paymentTerms||'');
   if(!['','FULL','DP'].includes(terms))throw Error('Payment terms must be Full, DP or blank');
   if(!Array.isArray(body.items)||!body.items.length||body.items.length>30)throw Error('Add 1–30 order items');
+  const masterRows=v2Rows_(v2Sheet_(ss,'Item Master'),7);
+  const lineRows=v2SOLineRows_(ss);
   const desired=body.items.map(l=>{
-    const item=v2FindItem_(ss,l.itemCode),code=v2Code_(item.itemCode),qty=v2Qty_(l.qty),price=v2SOMoney_(l.price,'item price'),adjustment=v2SOMoney_(l.adjustment,'item adjustment',true);
+    const item=v2FindItem_(ss,l.itemCode,masterRows),code=v2Code_(item.itemCode),qty=v2Qty_(l.qty),price=v2SOMoney_(l.price,'item price'),adjustment=v2SOMoney_(l.adjustment,'item adjustment',true);
     if(item.itemType!=='FINISHED_GOODS'||!Number.isInteger(qty))throw Error('SO items must be finished goods in whole units');
     if(qty*price+adjustment<0)throw Error('Line total cannot be negative');
     const adjustmentReason=v2SafeText_(l.adjustmentReason,160);
@@ -531,7 +568,7 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
       // Historic orders may predate the dedicated adjustment reason field.
       // Do not block an unrelated edit unless the adjustment itself changes.
       const originalId=String(body.soId||'');
-      const old=v2SOLineRows_(ss).find(r=>String(r[1])===originalId&&
+      const old=lineRows.find(r=>String(r[1])===originalId&&
         (l.lineId?String(r[0])===String(l.lineId):v2Code_(r[2])===code));
       if(!old||Number(old[7])!==adjustment)throw Error('Explain the discount or extra charge for '+item.itemName);
     }
@@ -574,7 +611,7 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   const all=v2AllDispatchStats_(ss);
   const dispatched=all.dispatches.filter(d=>d.soId===editId).reduce((n,d)=>n+d.net,0);
   if(status==='CANCELLED'&&dispatched>0)throw Error('Cannot cancel an SO with dispatched goods; correct the dispatch first');
-  const oldWithRows=v2SOLineRows_(ss).map((r,i)=>({row:r,index:i+2}))
+  const oldWithRows=lineRows.map((r,i)=>({row:r,index:i+2}))
     .filter(x=>String(x.row[1])===(existing?editId:''));
   const oldActive=oldWithRows.filter(x=>v2Ref_(x.row[8])!=='REMOVED');
   const matched=new Set();
@@ -606,9 +643,9 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
       throw Error('Cannot remove, change specifications, or reduce a line below already-dispatched quantity');
   }
   const id=existing?String(existing[0]):v2Id_('SO');
-  const before=existing?v2SORecord_(ss,existing,all):null;
+  const before=existing?v2SORecord_(ss,existing,all,masterRows,lineRows):null;
   const updated=new Date(),newRevision=revision+1;
-  const header=[id,no,status.charAt(0)+status.slice(1).toLowerCase(),customer,date,notes,shipping,other,terms,newRevision,updated,req,payloadHash];
+  const header=[id,no,status.charAt(0)+status.slice(1).toLowerCase(),customer,date,notes,shipping,other,terms==='FULL'?'Full':terms,newRevision,updated,req,payloadHash];
   if(existing)headerSheet.getRange(index+2,1,1,header.length).setValues([header]);
   else headerSheet.appendRow(header);
   planned.forEach(({line:l,old})=>{
@@ -619,9 +656,9 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   oldActive.filter(x=>!matched.has(String(x.row[0])))
     .forEach(x=>lineSheet.getRange(x.index,9).setValue('REMOVED'));
 
-  const after=v2SORecord_(ss,header,v2AllDispatchStats_(ss));
+  const after=v2SORecord_(ss,header,all,masterRows);
   v2Sheet_(ss,'SO Changes').appendRow([v2Id_('SOC'),req,updated,id,no,newRevision,existing?'EDIT':'CREATE',JSON.stringify(before),JSON.stringify(after),'OWNER']);
-  return Object.assign({ok:true,soId:id,revision:newRevision,grandTotal:total},v2SOSnapshot_(ss));
+  return Object.assign({ok:true,soId:id,revision:newRevision,grandTotal:total},v2SOSnapshot_(ss,all,masterRows));
 })}
 function v2DispatchRows_(ss){return v2Rows_(v2Sheet_(ss,'Dispatches'),13)}
 function v2DispatchMovements_(ss){return v2Rows_(v2Sheet_(ss,'Stock Movements'),12).filter(r=>r[10]==='POSTED'&&['DISPATCH_OUT','DISPATCH_CORRECTION_IN'].includes(r[4]))}
@@ -864,6 +901,7 @@ function v2OwnerApi(body){
     if(body.action==='dispatchConfirm')return Object.assign({ok:true},v2Dispatch_(body,true));
     if(body.action==='dispatchCorrect')return Object.assign({ok:true},v2CorrectDispatch_(body));
     if(body.action==='soSnapshot')return Object.assign({ok:true},v2SOSnapshot_(v2Open_()));
+    if(body.action==='checkPendingSO')return v2CheckPendingSO_(body);
     if(body.action==='saveSO')return v2SaveSO_(body);
     if(body.action==='paymentAccountChoices')return {ok:true,accounts:v2PayAccounts_(v2Open_())};
     if(body.action==='paymentSnapshot')return Object.assign({ok:true},v2PaymentSnapshot_(v2Open_()));
@@ -1038,3 +1076,4 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
   v2Sheet_(ss,'Purchase Save Requests').appendRow([req,purchaseId,fingerprint,new Date(),revision]);
   return Object.assign({ok:true,purchaseId,duplicate:false},v2OwnerData_(ss));
 })}
+
