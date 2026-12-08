@@ -82,7 +82,7 @@
         </div>
         <div class="actions"><button id="save" class="primary">SAVE SALES ORDER</button><button id="new">NEW / CANCEL EDIT</button></div>
         <div id="statusMessage" class="status hidden" role="status"></div>
-        <div id="pending" class="pending hidden"><b id="pendingTitle">Save confirmation uncertain.</b> Retry the same request ID to prevent duplicate Sales Orders or payments. <b>Never make a second manual payment entry while this is pending.</b><div class="actions"><button id="retry">RETRY PENDING STEP</button><button id="discard">DISCARD PENDING</button></div></div>
+        <div id="pending" class="pending hidden"><b id="pendingTitle">Save confirmation uncertain.</b> Retry the same request ID to prevent duplicate Sales Orders or payments. <b>Never make a second manual payment entry while this is pending.</b><div class="actions"><span id="reconcileResult" role="status"></span><button id="retry">RETRY PENDING STEP</button><button id="discard">DISCARD PENDING</button></div></div>
       </section>
       <aside class="card"><h2>Sales Orders</h2><p class="muted">Edit an order, including price and quantity. After an item has left Padova, delivered quantities are protected. SO number stays fixed.</p><input id="search" class="search" placeholder="Search SO number or customer"><button id="refresh">REFRESH LIST</button><div id="history"></div></aside>
     </div>
@@ -120,6 +120,18 @@
       card.innerHTML=`<div class="linehead"><h3>Item ${i+1}${line.shipped?' · '+line.shipped+' already dispatched':''}</h3><button data-remove="${i}" type="button" ${line.shipped?'disabled title="Already dispatched"':''}>REMOVE</button></div><div class="cells"><div><label>Product</label><select data-field="itemCode" data-index="${i}"><option value="">Choose finished goods</option>${state.items.map(x=>`<option value="${esc(x.code)}" ${x.code===line.itemCode?'selected':''}>${esc(x.name)} · ${esc(x.unit)}</option>`).join('')}</select></div><div><label>Quantity</label><input class="qty-input" data-field="qty" data-index="${i}" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${esc(line.qty)}"></div><div><label>Unit price (Rp)</label><input data-field="price" data-index="${i}" type="number" inputmode="decimal" min="0" value="${esc(line.price)}"></div></div><div class="adjusts"><div><label>Adjustment</label><select data-field="adjustmentType" data-index="${i}"><option value="none" ${line.adjustmentType==="none"?"selected":""}>No adjustment</option><option value="discount" ${line.adjustmentType==="discount"?"selected":""}>Discount (−)</option><option value="extra" ${line.adjustmentType==="extra"?"selected":""}>Extra charge (+)</option></select></div><div class="${line.adjustmentType==="none"?"hidden-adjust":""}"><label>Amount (Rp)</label><input data-field="adjustmentAmount" data-index="${i}" type="number" min="0" step="1" inputmode="numeric" value="${esc(line.adjustmentAmount)}" placeholder="0"></div><div class="${line.adjustmentType==="none"?"hidden-adjust":""}"><label>Reason for adjustment</label><input data-field="adjustmentReason" data-index="${i}" maxlength="160" value="${esc(line.adjustmentReason)}" placeholder="e.g. customer discount"></div></div><label>Item note (optional)</label><input data-field="notes" data-index="${i}" value="${esc(line.notes)}" placeholder="Size / specifications (do not replace the Product field)">`;
       root.appendChild(card);
     });sum()}
+    let retryVerified=false;
+    async function reconcilePending(){
+      if(!pending)return;
+      retryVerified=false;busyState();
+      try{
+        const o=pending.order;
+        const check=await rpc({action:'checkPendingSO',requestId:o.requestId,soNo:o.soNo,soId:o.soId,expectedRevision:o.expectedRevision,phase:pending.phase,paymentRequestId:pending.payment?.requestId});
+        retryVerified=!!(check.ok&&check.safe);
+        $('reconcileResult').textContent=check.detail||check.message||'Unable to verify pending request.';
+      }catch(e){$('reconcileResult').textContent='Request check unavailable. Reload this tab to check again.'}
+      busyState();
+    }
     function busyState(){
       const locked=busy||!!pending;
       document.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=locked);
@@ -135,7 +147,7 @@
       $('refresh').disabled=locked||refreshing;
       $('depositAccount').disabled=locked||!accountsReady||!accounts.length;
       if(editId)$('soNo').disabled=true;
-      $('retry').disabled=busy;$('discard').disabled=busy;
+      $('retry').disabled=busy||!retryVerified;$('discard').disabled=busy;
       $('pending').classList.toggle('hidden',!pending);
       $('pendingTitle').textContent=pending?.phase==='payment'
         ?'SO saved. Payment still awaiting confirmation.'
@@ -258,7 +270,7 @@
         if(pending.phase!=='payment'){
           const r=await rpc(pending.order);
           if(!r?.ok)throw Error(r?.message||'Saving SO failed');
-          state=r;
+          state=r;catalogReady=true;
           pending.phase='payment';sessionStorage.setItem(KEY,JSON.stringify(pending));
         }
         if(pending.payment){
@@ -267,10 +279,10 @@
         }
         const number=pending.order.soNo,hadPayment=!!pending.payment;
         pending=null;sessionStorage.removeItem(KEY);editId='';
-        try{
+        if(!catalogReady){
           const latest=await rpc({action:'soSnapshot'});
-          if(latest?.ok)state=latest;
-        }catch(e){/* Saving succeeded; list refresh is optional. */}
+          if(latest?.ok){state=latest;catalogReady=true}
+        }
         history();reset();
         notify(number+(hadPayment?' and the received payment were recorded.':' was saved.')+
           ' No physical stock movement occurred.');
@@ -280,7 +292,7 @@
             '. Use RETRY PENDING STEP. Do not enter the payment separately.'
           :'SO save is uncertain: '+(e.message||String(e))+
             '. Use RETRY PENDING STEP with the same request ID.','warn');
-      }finally{busy=false;busyState();history()}
+      }finally{busy=false;busyState();history();if(pending)await reconcilePending()}
     }
     $('lines').addEventListener('input',e=>{
       const i=Number(e.target.dataset.index),f=e.target.dataset.field;
@@ -320,8 +332,10 @@
       ?'SO saved, but payment still awaits confirmation. Retry the payment; do not add it again.'
       :'A previous SO save may have succeeded. Retry using the same request ID.','warn');
     else notify('You can start entering the order while products load. Saving unlocks after the SO list is ready.','warn');
-    refresh();refreshAccounts();
+    if(pending)reconcilePending();else refresh();
+    refreshAccounts();
   })();
   </script>
 </body>
 </html>
+
