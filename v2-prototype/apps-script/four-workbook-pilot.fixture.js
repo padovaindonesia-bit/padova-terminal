@@ -500,15 +500,35 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     const restored=v2OwnerApi({action:'pilotAuditSnapshot'});
     must(restored.ok&&restored.issues.length===0,
       'audit clears after the missing cash entry is restored');
+    inventory.appendRow(['T-PACK','Bag','Packaging','pc',0,'YES']);
+    const pack={action:'savePurchase',requestId:'catalog-buy',supplier:'TEST',invoice:'catalog',itemCode:'T-PACK',stockQty:2,invoiceDate:'2026-12-01'};
+    must(v2OwnerApi(pack).ok,'active packaging purchase');
+    const bad=v2OwnerApi({...pack,requestId:'wrong-type',itemCode:'TEST-PILLOW'});
+    must(!bad.ok,'purchasing rejects finished product');
+    const catOrder={action:'saveSO',requestId:'cat-so',customer:'TEST',soNo:'CATALOG-SO',orderDate:'2026-12-01',items:[{itemCode:'TEST-PILLOW',qty:1,price:200}]};
+    must(!v2OwnerApi({...catOrder,items:[{itemCode:'T-PACK',qty:1,price:100}]}).ok,'SO rejects packaging');
+    const created=v2OwnerApi(catOrder),record=created.orders.find(o=>o.id===created.soId);
+    const masterIndex=inventory.rows.findIndex(r=>r[0]==='TEST-PILLOW');
+    inventory.rows[masterIndex][5]='NO';
+    must(!v2OwnerApi({...catOrder,requestId:'cat-new',soNo:'CAT-NEW'}).ok,'inactive new SO blocked');
+    must(v2OwnerApi({...catOrder,soId:record.id,requestId:'cat-edit',expectedRevision:record.revision,
+      items:[{...catOrder.items[0],lineId:record.items[0].id}]}).ok,'inactive original SO line editable');
+    inventory.rows[masterIndex][5]='YES';
+    const savedPack=v2OwnerApi(pack);
+    const oldPack=savedPack.purchases.find(p=>p.itemCode==='T-PACK');
+    inventory.rows.find(r=>r[0]==='T-PACK')[5]='NO';
+    must(v2OwnerApi({...pack,requestId:'cat-edit-pack',purchaseId:oldPack.id,notes:'edited'}).ok,'inactive purchase editable');
+    must(!v2OwnerApi({...pack,requestId:'cat-new-pack',invoice:'new-pack'}).ok,'inactive new purchase blocked');
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
       purchasedAmount:bill.total,originalReceivable:inv.invoices.find(x=>x.soNo==='SO-PILOT-01').dueNow,
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
-      testCases:['purchase/receipt','SO and stock','customer DP and Cash Book',
+      testCases:['catalog category restrictions and inactive historical SO/purchase edits','purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
         'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list','same-SKU custom-size SO lines, partial shipment, final invoice and combined-stock guard','adding a second size to an existing SO retains the original line']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger','ScriptApp',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger,ScriptApp);
 }
+
