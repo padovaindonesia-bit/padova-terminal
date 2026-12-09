@@ -177,8 +177,16 @@ function v2StaffApi(body){
   try{
     if(!body||typeof body!=='object')throw Error('Invalid request');
     v2AuthorizeStaff_(body.deviceToken);
+    if(body.action==='stockChoices'){
+      if(!['RAW_MATERIAL','FINISHED_GOODS'].includes(body.itemType))throw Error('Choose a stock activity');
+      const items=v2Rows_(v2Sheet_(v2Open_(),'Item Master'),7).filter(r=>r[0]&&v2Ref_(r[5])==='YES')
+        .map(v2CatalogItem_).filter(i=>i.itemType===body.itemType)
+        .map(i=>({code:i.itemCode,name:i.itemName}));
+      return {ok:true,items};
+    }
     if(body.action==='itemLookup'){
       const ss=v2Open_(),item=v2FindItem_(ss,body.itemCode);
+      if(body.itemType&&body.itemType!==item.itemType)throw Error('Item does not match selected activity');
       const stats=v2ItemStats_(ss,item);
       return {ok:true,itemCode:item.itemCode,itemName:item.itemName,itemType:item.itemType,unit:item.unit,stockAfter:stats.stock,todayQty:item.itemType==='FINISHED_GOODS'?stats.todayFinished:stats.todayMaterial};
     }
@@ -286,16 +294,19 @@ function v2Lock_(action){
   try{const ss=v2Open_();const result=action(ss);SpreadsheetApp.flush();return result}
   finally{lock.releaseLock()}
 }
-function v2FindItem_(ss,code,masterRows){
+function v2FindItem_(ss,code,masterRows,allowInactive){
   // A snapshot can safely reuse one read-only catalog result across all SO lines.
   // Mutating actions still use a fresh Sheet read when no catalog is supplied.
   const item=(masterRows||v2Rows_(v2Sheet_(ss,'Item Master'),7)).find(r=>v2Code_(r[0])===v2Code_(code));
-  if(!item||String(item[5]).toUpperCase()!=='YES')throw Error('Item not active or not found');
+  if(!item||(!allowInactive&&v2Ref_(item[5])!=='YES'))throw Error('Item not active or not found');
+  return v2CatalogItem_(item);
+}
+function v2CatalogItem_(item){
   const type=v2Code_(item[2]).replace(/[ -]/g,'_');
   const itemType=['FINISHED_GOODS','FINISHED_GOOD','FINISHED_PRODUCT'].includes(type)?'FINISHED_GOODS':
     ['RAW_MATERIAL','RAW_MATERIALS','MATERIAL','PACKAGING'].includes(type)?'RAW_MATERIAL':'';
   if(!itemType)throw Error('Item type must be Raw Material or Finished Goods');
-  return {itemCode:String(item[0]),itemName:String(item[1]),itemType,unit:String(item[3]),opening:Number(item[4])||0};
+  return {itemCode:String(item[0]),itemName:String(item[1]),itemType,active:v2Ref_(item[5])==='YES',category:type==='PACKAGING'?'PACKAGING':itemType,unit:String(item[3]),opening:Number(item[4])||0};
 }
 function v2Movement_(ss,requestId){return v2Rows_(v2Sheet_(ss,'Stock Movements'),12).find(r=>String(r[1])===String(requestId))}
 function v2ItemStats_(ss,item){
@@ -332,6 +343,7 @@ function v2AppendMovement_(ss,requestId,item,type,direction,qty,source,staff,rea
 function v2ReceiptByRequest_(ss,req){return v2Rows_(v2Sheet_(ss,'Goods Receipts'),12).find(r=>String(r[11])===String(req))}
 function v2StockIn_(body){return v2Lock_(function(ss){
   const item=v2FindItem_(ss,body.itemCode),qty=v2Qty_(body.qty),req=String(body.requestId),staff=v2SafeText_(body.staffId,80),doc=v2SafeText_(body.supplierDoc,120);
+  if(body.itemType&&body.itemType!==item.itemType)throw Error('Item category changed; look up the item again');
   if(item.itemType==='FINISHED_GOODS'){
     if(!Number.isInteger(qty))throw Error('Finished goods must be recorded in whole units');
     if(doc)throw Error('Finished production does not use a supplier invoice number');
@@ -420,6 +432,7 @@ function v2EnsureReversals_(ss,allocation,item,body){
 }
 function v2StockOut_(body){return v2Lock_(function(ss){
   const item=v2FindItem_(ss,body.itemCode),qty=v2Qty_(body.qty),req=String(body.requestId),staff=v2SafeText_(body.staffId,80);
+  if(body.itemType&&body.itemType!==item.itemType)throw Error('Item category changed; look up the item again');
   if(item.itemType==='FINISHED_GOODS'){
     if(!Number.isInteger(qty))throw Error('Finished goods correction must use whole units');
     if(v2Ref_(body.supplierDoc))throw Error('Finished production correction does not use supplier documents');
@@ -487,7 +500,7 @@ function v2SORecord_(ss,row,all,masterRows,soRows){
   const rows=soRows||v2SOActiveLines_(ss,id);
   const active=rows.filter(r=>String(r[1])===id&&v2Ref_(r[8])!=='REMOVED');
   const lines=active.map(r=>{
-    const item=v2FindItem_(ss,r[2],masterRows),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
+    const item=v2FindItem_(ss,r[2],masterRows,true),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
     const shipped=v2LineShipped_(all,id,String(r[0]),item.itemCode,active);
     return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),adjustmentReason:String(r[10]||''),shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
   });
@@ -500,9 +513,9 @@ function v2SOSnapshot_(ss,all,masterRows){
   const soRows=v2SOLineRows_(ss);
   const orderRows=v2Rows_(v2Sheet_(ss,'Sales Orders'),13);
   const items=masterRows.filter(r=>v2Ref_(r[5])==='YES')
-    .map(r=>v2FindItem_(ss,r[0],masterRows))
+    .map(v2CatalogItem_)
     .filter(i=>i.itemType==='FINISHED_GOODS')
-    .map(i=>({code:i.itemCode,name:i.itemName,unit:i.unit}));
+    .map(i=>({code:i.itemCode,name:i.itemName,unit:i.unit,category:i.category}));
   const linesByOrder=new Map(), dispatchByOrder=new Map();
   for(const row of soRows){
     const id=String(row[1]);
@@ -559,8 +572,10 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
   if(!Array.isArray(body.items)||!body.items.length||body.items.length>30)throw Error('Add 1–30 order items');
   const masterRows=v2Rows_(v2Sheet_(ss,'Item Master'),7);
   const lineRows=v2SOLineRows_(ss);
+  const inactiveLines=[];
   const desired=body.items.map(l=>{
-    const item=v2FindItem_(ss,l.itemCode,masterRows),code=v2Code_(item.itemCode),qty=v2Qty_(l.qty),price=v2SOMoney_(l.price,'item price'),adjustment=v2SOMoney_(l.adjustment,'item adjustment',true);
+    const item=v2FindItem_(ss,l.itemCode,masterRows,true),code=v2Code_(item.itemCode),qty=v2Qty_(l.qty),price=v2SOMoney_(l.price,'item price'),adjustment=v2SOMoney_(l.adjustment,'item adjustment',true);
+    if(!item.active)inactiveLines.push(l);
     if(item.itemType!=='FINISHED_GOODS'||!Number.isInteger(qty))throw Error('SO items must be finished goods in whole units');
     if(qty*price+adjustment<0)throw Error('Line total cannot be negative');
     const adjustmentReason=v2SafeText_(l.adjustmentReason,160);
@@ -602,6 +617,10 @@ function v2SaveSO_(body){return v2Lock_(function(ss){
     const saved=rows.find(r=>String(r[0])===String(repeated[3]));
     if(!saved||![payloadHash,v2Hash_(JSON.stringify({editId,no:v2Ref_(no),customer,date,notes,status,shipping,other,terms,desired:desired.map(({adjustmentReason,...rest})=>rest)}))].includes(String(saved[12])))throw Error('Request ID reused with changed data');
     return Object.assign({ok:true,duplicate:true},v2SOSnapshot_(ss));
+  }
+  for(const line of inactiveLines){
+    if(!editId||!line.lineId||!lineRows.some(r=>String(r[1])===editId&&String(r[0])===line.lineId&&
+      v2Code_(r[2])===v2Code_(line.itemCode)&&v2Ref_(r[8])!=='REMOVED'))throw Error('Select an active finished product');
   }
   if(rows.some((r,i)=>i!==index&&v2Ref_(r[1])===v2Ref_(no)))throw Error('SO number already exists');
   const existing=index>=0?rows[index]:null;
@@ -944,9 +963,11 @@ function v2ValidRequest_(requestId){
   return s;
 }
 function v2OwnerData_(ss){
-  const items=v2Rows_(v2Sheet_(ss,'Item Master'),7)
-    .filter(r=>v2Code_(r[5])==='YES')
-    .map(r=>({code:String(r[0]),name:String(r[1]),unit:String(r[3]),stock:v2Stock_(ss,{itemCode:r[0],opening:Number(r[4])||0})}));
+  const catalog=v2Rows_(v2Sheet_(ss,'Item Master'),8).filter(r=>r[0]).map(r=>{
+    const i=v2CatalogItem_(r);
+    return {code:i.itemCode,name:i.itemName,unit:i.unit,category:i.category,active:i.active,purchasingUnit:String(r[7]||'')};
+  });
+  const items=catalog.filter(i=>i.active&&i.category!=='FINISHED_GOODS');
   const reversed=new Map();
   v2Rows_(v2Sheet_(ss,'Receipt Reversals'),8).forEach(r=>reversed.set(String(r[2]),(reversed.get(String(r[2]))||0)+Number(r[4]||0)));
   const receipts=v2Rows_(v2Sheet_(ss,'Goods Receipts'),12).filter(r=>String(r[0]||'')).map(r=>({
@@ -994,13 +1015,15 @@ function v2OwnerData_(ss){
     delete p.payloadHash;
     delete p.requestId;
   });
-  return {items,receipts,purchases};
+  const used=new Set(purchases.map(p=>v2Code_(p.itemCode)));
+  const historicalItems=catalog.filter(i=>used.has(v2Code_(i.code))&&!items.includes(i));
+  return {items,historicalItems,receipts,purchases};
 }
 
 function v2SavePurchase_(body){return v2Lock_(function(ss){
   const req=v2ValidRequest_(body.requestId);
   const state=v2OwnerData_(ss);
-  const item=state.items.find(i=>v2Code_(i.code)===v2Code_(body.itemCode));
+  const item=state.items.concat(state.historicalItems).find(i=>v2Code_(i.code)===v2Code_(body.itemCode));
   if(!item)throw Error('Select an active item');
   const supplier=v2SafeText_(body.supplier,120),invoice=v2SafeText_(body.invoice,120);
   if(!supplier||!invoice)throw Error('Supplier and invoice number are required');
@@ -1032,6 +1055,7 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
     v2Sheet_(ss,'Purchase Save Requests').appendRow([req,String(alreadySaved[0]),fingerprint,new Date(),Number(alreadySaved[17])||1]);
     return Object.assign({ok:true,duplicate:true,purchaseId:String(alreadySaved[0])},v2OwnerData_(ss));
   }
+  if(!state.items.includes(item)&&(!existing||v2Code_(existing.itemCode)!==v2Code_(item.code)))throw Error('Select an active raw material or packaging item');
   if(state.purchases.some(p=>p.id!==id&&v2Ref_(p.invoice)===v2Ref_(invoice)&&v2Ref_(p.supplier)===v2Ref_(supplier)&&v2Code_(p.itemCode)===v2Code_(item.code))){
     throw Error('Purchase line already recorded. Edit that entry instead.');
   }
@@ -1076,4 +1100,5 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
   v2Sheet_(ss,'Purchase Save Requests').appendRow([req,purchaseId,fingerprint,new Date(),revision]);
   return Object.assign({ok:true,purchaseId,duplicate:false},v2OwnerData_(ss));
 })}
+
 
