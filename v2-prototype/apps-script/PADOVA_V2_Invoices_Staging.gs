@@ -54,7 +54,7 @@ function v2InvoiceDataFromRow_(ss,row,currentMap,paymentMap){
   const dispatchedNow=current?v2InvoiceDelivery_(current):{full:false};
   const fulfillmentReopened=String(row[5])==='AUTO_FINAL_DISPATCH'&&!dispatchedNow.full;
   const grandTotal=Number(so.grandTotal)||0;
-  return {id:String(row[0]),invoiceNo:String(row[1]),soId:String(row[2]),soNo:String(row[3]),issueDate:String(row[4]),mode:String(row[5]),reason:String(row[6]||''),status:String(row[7]),customer:String(so.customer||''),grandTotal,lines:so.items||[],shipping:Number(so.shipping)||0,other:Number(so.other)||0,paymentsAtIssue:paidAtIssue,paidAtIssue:asIssuedPaid,remainingAtIssue:grandTotal-asIssuedPaid,paidNow:nowPaid,dueNow:grandTotal-nowPaid,requiresReview:changed||fulfillmentReopened,reviewReason:changed?'SO details changed after invoice issuance':fulfillmentReopened?'A dispatch was corrected after final invoicing':''};
+  return {id:String(row[0]),invoiceNo:String(row[1]),soId:String(row[2]),soNo:String(row[3]),issueDate:String(row[4]),mode:String(row[5]),reason:String(row[6]||''),status:String(row[7]),customer:String(so.customer||''),grandTotal,deliveryReferences:so.deliveryReferences||[],lines:so.items||[],shipping:Number(so.shipping)||0,other:Number(so.other)||0,paymentsAtIssue:paidAtIssue,paidAtIssue:asIssuedPaid,remainingAtIssue:grandTotal-asIssuedPaid,paidNow:nowPaid,dueNow:grandTotal-nowPaid,requiresReview:changed||fulfillmentReopened,reviewReason:changed?'SO details changed after invoice issuance':fulfillmentReopened?'A dispatch was corrected after final invoicing':''};
 }
 function v2InvoiceSnapshot_(ss){
   const orders=v2SOSnapshot_(ss).orders;
@@ -112,6 +112,9 @@ function v2InvoiceIssueInternal_(ss,body,auto){
   if(!auto&&requested&&requested!==suggested&&!reason)throw Error('Owner reason required for custom invoice number');
   const mode=auto?'AUTO_FINAL_DISPATCH':delivery.full?'OWNER_FINAL':'OWNER_EARLY';
   const date=v2Date_(body.issueDate);
+  // Freeze the contributing delivery references at issue time, including partial SJs.
+  so.deliveryReferences=[...new Set(v2AllDispatchStats_(ss).dispatches
+    .filter(d=>d.soId===so.id&&d.posted&&d.net>0&&d.sjNo).map(d=>d.sjNo))];
   const history=v2InvoicePaymentHistory_(ss,so.id,date);
   const id='INV-'+requestId;
   const hash=v2Hash_(JSON.stringify({no,date,so,history,mode,reason}));
@@ -149,6 +152,7 @@ function v2InvoicePdf_(body){
   const html='<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:17mm}body{font:12px Arial,sans-serif;color:#233d48}.brand{font-weight:bold;font-size:25px;color:#1b6554}.sub{font-size:10px;color:#6f858a}.test{background:#fff1d5;color:#96650c;font-weight:bold;padding:7px;text-align:center;margin:14px 0}h1{font-size:20px;margin:17px 0}table{width:100%;border-collapse:collapse;margin:15px 0}td,th{text-align:left;border-bottom:1px solid #dce6e9;padding:7px 5px;vertical-align:top}.money{text-align:right;white-space:nowrap}.totals{margin-left:auto;width:53%;min-width:250px}.totals td{padding:7px}.grand{font-weight:bold;background:#e8f4ef}.small{font-size:10px;color:#697f87}.footer{border-top:1px solid #dce6e9;padding-top:12px;margin-top:32px}</style></head><body>'+
     '<div class="brand">PADOVA</div><div class="sub">Bedding Essentials · Comfort You Can Trust, Quality You Can Feel.</div><div class="test">TEST ONLY — NOT A COMMERCIAL TAX INVOICE</div>'+
     '<h1>INVOICE</h1><table><tr><th>No. Invoice</th><td>'+esc(record.invoiceNo)+'</td><th>Tanggal Terbit</th><td>'+esc(record.issueDate)+'</td></tr><tr><th>No. Sales Order</th><td>'+esc(record.soNo)+'</td><th>Ditagihkan kepada</th><td>'+esc(record.customer)+'</td></tr></table>'+
+    (record.deliveryReferences.length?'<p>Surat Jalan: '+record.deliveryReferences.map(esc).join(', ')+'</p>':'')+
     '<table><thead><tr><th>Barang</th><th>Jumlah</th><th class="money">Harga Satuan</th><th class="money">Penyesuaian</th><th class="money">Jumlah</th></tr></thead><tbody>'+itemRows+'</tbody></table>'+
     '<table class="totals"><tr><td>Ongkir</td><td class="money">'+fmt(record.shipping)+'</td></tr><tr><td>Biaya lainnya</td><td class="money">'+fmt(record.other)+'</td></tr><tr class="grand"><td>Total Pesanan</td><td class="money">'+fmt(record.grandTotal)+'</td></tr></table>'+
     '<h2 style="font-size:14px;margin-top:25px">Riwayat Pembayaran s.d. Tanggal Invoice</h2>'+
