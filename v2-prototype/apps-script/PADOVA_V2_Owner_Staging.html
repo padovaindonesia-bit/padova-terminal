@@ -44,170 +44,40 @@
 <body>
 <nav aria-label="PADOVA V2 pilot navigation" style="box-sizing:border-box;background:#e6eff1;border-bottom:1px solid #ccdee3;padding:9px 18px;min-height:40px;font:600 13px system-ui,-apple-system,Segoe UI,sans-serif"><a target="_top" href="<?= shadowHomeUrl ?>" style="color:#184d60;text-decoration:none;display:inline-block;padding:4px 0">← PADOVA V2 Home</a></nav>
   <header><div class="head"><div><h1>PADOVA V2 · Purchasing</h1><div class="sub">Owner management · inventory staging</div></div><span class="tag">TEST ONLY — NOT LIVE</span></div></header>
-  <main>
-    <div class="warning"><b>Private V2 testing environment.</b> Purchases are administrative records. Only staff goods receipts affect physical stock. Nothing here changes the live PADOVA Terminal.</div>
-    <div class="grid">
-      <section class="card">
-        <h2 id="heading">New Purchase</h2>
-        <div id="editNotice" class="hidden">Editing an existing purchase. Correct the invoice, quantity, or matching and save changes.</div>
-        <label for="supplier">Supplier</label><input id="supplier" autocomplete="off" placeholder="Supplier name">
-        <label for="invoice">Supplier Invoice No.</label><input id="invoice" autocomplete="off" placeholder="As written on supplier document">
-        <label for="item">Item</label><select id="item"><option value="">Loading items…</option></select>
-        <label for="stockQty">Quantity (operational unit)</label>
-        <div class="row"><input id="stockQty" type="number" inputmode="decimal" step="any" min="0" placeholder="Number of goods"><span id="unit" class="unit">—</span></div>
-        <label for="unitCost">Unit Cost (Rp per supplier unit)</label><input id="unitCost" type="number" inputmode="decimal" min="0" step="any" placeholder="Leave blank if unknown">
-
-        <div class="section">
-          <h2>Match Goods Receipt</h2>
-          <div id="matchHint" class="hint">Enter the supplier invoice number and select an item to find receipts.</div>
-          <div id="receiptOptions"></div>
-          <div id="quantityNotice" class="muted" style="margin-top:9px"></div>
-          <label class="toggle" for="showAll"><input type="checkbox" id="showAll"> Show other unmatched receipts (manual override)</label>
-        </div>
-        <details id="details"><summary>Supplier invoice details / other units</summary>
-          <p class="muted">For example, staff record Dacron in balls while a supplier invoices in kilograms. Leave these blank when the units and quantities are the same.</p>
-          <div class="detailgrid">
-            <div><label for="supplierQty">Supplier invoice quantity</label><input type="number" id="supplierQty" inputmode="decimal" step="any" min="0" placeholder="Optional"></div>
-            <div><label for="supplierUnit">Supplier invoice unit</label><input id="supplierUnit" placeholder="e.g. kg (optional)"></div>
-            <div><label for="invoiceDate">Invoice date</label><input id="invoiceDate" type="date"></div>
-            <div><label for="amountOverride">Invoice amount (override)</label><input id="amountOverride" type="number" inputmode="decimal" step="any" min="0" placeholder="Optional Rp"></div>
-          </div>
-          <label for="notes">Notes</label><textarea id="notes" rows="2" placeholder="Optional management note"></textarea>
-        </details>
-        <div class="actions"><button id="save" class="primary">SAVE PURCHASE</button><button id="new">NEW PURCHASE / CANCEL EDIT</button></div>
-        <div id="status" class="status hidden" role="status"></div>
-        <div id="pending" class="retry hidden"><strong id="pendingTitle">Saving purchase…</strong><p id="pendingHint">Please wait. The transaction ID protects against duplicate entries.</p><button id="retry">RETRY SAVE</button><button id="cancelPending">CLEAR PENDING SAVE</button></div>
-      </section>
-      <section>
-        <div class="card"><h2>Unmatched Goods Receipts</h2><p class="muted">Available quantities are net of corrections and allocations to purchases.</p><div id="unmatched"></div></div>
-        <div class="card"><h2>Purchasing History</h2><p class="muted">Edit an existing invoice here. Saving an edit never adds stock.</p><div id="history"></div></div>
-      </section>
-    </div>
-  </main>
-  <script>
-  (()=>{
-    'use strict';
-    const $=id=>document.getElementById(id);
-    const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const ref=s=>String(s||'').trim().replace(/^'(?=[=+\-@])/,'').toUpperCase();
-    const KEY='padova-v2-owner-pending-v1';
-    let state={items:[],receipts:[],purchases:[]},editingId=null,manual=false,picked=new Set(),busy=false;
-    let pending;try{pending=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch{pending=null}
-    function notify(message,type='ok'){$('status').textContent=message;$('status').className='status'+(type==='ok'?'':' '+type)}
-    function rpc(body){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body))}
-    function current(){return state.purchases.find(p=>p.id===editingId)}
-    function choices(){
-      const available=state.items.filter(i=>i.active&&['RAW_MATERIAL','PACKAGING'].includes(i.category));
-      const original=state.purchases.find(p=>p.id===editingId);
-      return available.concat((state.historicalItems||[]).filter(i=>original&&i.code===original.itemCode));
-    }
-    function item(){return choices().find(i=>i.code===$('item').value)}
-    function ownQty(id){return current()?.allocations?.find(a=>a.receiptId===id)?.qty||0}
-    function possible(r){return Math.max(0,Number(r.availableQty||0)+ownQty(r.id))}
-    function qtySelected(){return [...picked].reduce((n,id)=>{const r=state.receipts.find(x=>x.id===id);return n+(r?possible(r):0)},0)}
-    function commonRef(){const refs=[...picked].map(id=>state.receipts.find(r=>r.id===id)?.supplierDoc?.trim()).filter(Boolean);return refs.length===picked.size&&new Set(refs.map(ref)).size===1?refs[0]:null}
-    function showBusy(){
-      const disabled=busy||!!pending;
-      document.querySelectorAll('input,select,textarea').forEach(e=>e.disabled=disabled);
-      $('save').disabled=disabled||!choices().length;
-      $('new').disabled=disabled;
-      $('retry').disabled=busy;$('cancelPending').disabled=busy;
-      $('pendingTitle').textContent=busy?'Saving purchase…':'Save confirmation uncertain';
-      $('pendingHint').textContent=busy?'Please wait. The transaction ID protects against duplicate entries.':'Retry using the same transaction ID to prevent duplicate purchases.';
-      $('pending').classList.toggle('hidden',!pending);
-    }
-    function reset(){
-      editingId=null;manual=false;picked.clear();
-      ['supplier','invoice','stockQty','unitCost','supplierQty','supplierUnit','invoiceDate','amountOverride','notes'].forEach(id=>$(id).value='');
-      $('item').value='';$('showAll').checked=false;$('details').open=false;
-      $('heading').textContent='New Purchase';$('editNotice').classList.add('hidden');$('save').textContent='SAVE PURCHASE';
-      render();
-    }
-    function edit(id){
-      const p=state.purchases.find(x=>x.id===id);if(!p||pending)return;
-      editingId=id;render();manual=p.mode==='MANUAL';picked=new Set((p.allocations||[]).map(a=>a.receiptId));
-      $('supplier').value=p.supplier;$('invoice').value=p.invoice;$('item').value=p.itemCode;$('stockQty').value=p.stockQty;
-      $('unitCost').value=p.unitCost===''?'':p.unitCost;
-      $('supplierQty').value=p.supplierQty===p.stockQty&&p.supplierUnit===p.stockUnit?'':p.supplierQty;
-      $('supplierUnit').value=p.supplierUnit===p.stockUnit?'':p.supplierUnit;
-      $('invoiceDate').value=/^\d{4}-\d{2}-\d{2}$/.test(p.invoiceDate)?p.invoiceDate:'';
-      $('amountOverride').value=p.invoiceAmount!==''&&Number(p.invoiceAmount)!==Number(p.supplierQty)*Number(p.unitCost)?p.invoiceAmount:'';
-      $('notes').value=p.notes||'';
-      $('details').open=!!($('supplierQty').value||$('supplierUnit').value||$('notes').value);
-      $('heading').textContent='Edit Purchase';$('editNotice').classList.remove('hidden');$('save').textContent='SAVE CHANGES';
-      render();$('heading').scrollIntoView({behavior:'smooth',block:'start'});
-    }
-    function useReceipt(id){
-      const r=state.receipts.find(x=>x.id===id);if(!r||pending)return;
-      reset();editingId=null;manual=true;picked=new Set([id]);
-      $('item').value=r.itemCode;$('invoice').value=r.supplierDoc;$('stockQty').value=possible(r);
-      $('heading').textContent='New Purchase';$('editNotice').classList.add('hidden');$('save').textContent='SAVE PURCHASE';
-      render();$('heading').scrollIntoView({behavior:'smooth',block:'start'});
-    }
-    function reconcileQuantity(){
-      const quantity=Number($('stockQty').value||0);
-      const selected=manual?qtySelected():state.receipts.filter(r=>r.itemCode===$('item').value&&ref(r.supplierDoc)===ref($('invoice').value)).reduce((n,r)=>n+possible(r),0);
-      $('quantityNotice').textContent=selected&&quantity&&selected!==quantity?`Receipt quantity ${selected} ${item()?.unit||''}; purchasing quantity ${quantity}. Difference: ${Math.abs(selected-quantity)}. This will be marked partially matched.`:'';
-    }
-    function render(){
-      const selected=$('item').value;
-      $('item').innerHTML='<option value="">Select item…</option>'+choices().map(i=>`<option value="${esc(i.code)}">${esc(i.name)} (${esc(i.code)})</option>`).join('');
-      $('item').value=choices().some(i=>i.code===selected)?selected:'';
-      $('unit').textContent=item()?.unit||'—';
-      $('supplierUnit').placeholder=item()?.purchasingUnit||'Supplier invoice unit';
-      const doc=ref($('invoice').value),code=$('item').value;
-      const matching=state.receipts.filter(r=>r.itemCode===code&&possible(r)>0&&doc&&ref(r.supplierDoc)===doc);
-      const candidates=state.receipts.filter(r=>r.itemCode===code&&possible(r)>0&&($('showAll').checked||(doc&&ref(r.supplierDoc)===doc)||picked.has(r.id)));
-      const hint=manual&&picked.size?`${picked.size} receipt(s) selected manually. The invoice reference and operational quantity were filled from your selection; you may override them.`:matching.length?`${matching.length} receipt(s) found for this invoice. Matching is automatic on save; tick receipts only to choose manually.`:'No receipt found under this invoice. You can save as Pending Matching, or show other receipts for manual matching.';
-      $('matchHint').textContent=code&&doc?hint:'Enter supplier invoice number and select an item to find receipts.';
-      $('matchHint').className='hint'+(code&&doc&&!matching.length&&!(manual&&picked.size)?' warn':'');
-      $('receiptOptions').innerHTML=candidates.map(r=>`<label class="receipt"><input class="pick" type="checkbox" data-id="${esc(r.id)}" ${picked.has(r.id)?'checked':''}><span><strong>${esc(state.items.find(i=>i.code===r.itemCode)?.name||r.itemCode)} · ${esc(r.supplierDoc||'No reference')}</strong><small>Received by ${esc(r.recordedBy||'staff')} · ${r.netQty} ${esc(r.unit)} net received</small></span><span class="right">${possible(r)} ${esc(r.unit)}</span></label>`).join('');
-      document.querySelectorAll('.pick').forEach(box=>box.onchange=()=>{
-        manual=true;box.checked?picked.add(box.dataset.id):picked.delete(box.dataset.id);
-        $('stockQty').value=picked.size?qtySelected():'';
-        const common=commonRef();if(common)$('invoice').value=common;
-        render();
-      });
-      reconcileQuantity();
-      const unmatched=state.receipts.filter(r=>r.availableQty>0);
-      $('unmatched').innerHTML=unmatched.length?unmatched.map(r=>`<div class="line"><span><b>${esc(state.items.find(i=>i.code===r.itemCode)?.name||r.itemCode)}</b><small>${esc(r.supplierDoc||'No reference')} · ${r.availableQty} ${esc(r.unit)} available</small></span><button data-use="${esc(r.id)}">Use</button></div>`).join(''):'<p class="muted">No unmatched receipts.</p>';
-      document.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>useReceipt(b.dataset.use));
-      $('history').innerHTML=state.purchases.length?[...state.purchases].reverse().map(p=>`<div class="line"><span><b>${esc(p.invoice)}</b><small>${esc(p.supplier)} · ${esc(state.items.find(i=>i.code===p.itemCode)?.name||p.itemCode)} · ${p.stockQty} ${esc(p.stockUnit)}</small><small>Matched: ${p.matchedQty} · ${p.invoiceAmount===''?'Cost pending':'Rp '+Number(p.invoiceAmount).toLocaleString('id-ID')}</small><span class="pill ${p.status==='MATCHED'?'matched':p.status==='PARTIALLY MATCHED'?'partial':''}">${esc(p.status)}</span></span><button data-edit="${esc(p.id)}">Edit</button></div>`).join(''):'<p class="muted">No purchasing records yet.</p>';
-      document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));
-      showBusy();
-    }
-    async function refresh(){
-      try{busy=true;showBusy();const result=await rpc({action:'snapshot'});if(!result?.ok)throw Error(result?.message||'Could not load owner data');state=result;render();if(!pending)notify('Connected to V2 sandbox. Purchasing entries never change stock.');}
-      catch(e){notify(e.message||String(e),'bad')}
-      finally{busy=false;render();}
-    }
-    function payload(){
-      return {action:'savePurchase',requestId:crypto.randomUUID(),purchaseId:editingId||'',supplier:$('supplier').value.trim(),invoice:$('invoice').value.trim(),invoiceDate:$('invoiceDate').value,
-        itemCode:$('item').value,stockQty:$('stockQty').value,unitCost:$('unitCost').value,supplierQty:$('supplierQty').value,supplierUnit:$('supplierUnit').value.trim(),
-        amountOverride:$('amountOverride').value,notes:$('notes').value.trim(),manualOverride:manual,receiptIds:manual?[...picked]:[]};
-    }
-    async function send(){
-      if(!pending)return;
-      try{busy=true;showBusy();const response=await rpc(pending);
-        if(response?.ok===false){pending=null;sessionStorage.removeItem(KEY);notify(`Not saved: ${response.message||'Please review the details'}`,'bad');return;}
-        if(!response?.ok)throw Error('The server did not confirm the save');
-        const saved=response.purchases.find(p=>p.id===response.purchaseId);
-        pending=null;sessionStorage.removeItem(KEY);state=response;reset();
-        notify(`Saved invoice ${saved?.invoice||''}: ${saved?.status||'Recorded'}. Stock unchanged.${response.duplicate?' Existing request recognized; no duplicate entry.':''}\nReady for the next purchase.`);
-      }catch(e){notify(`Save result uncertain: ${e.message||String(e)}. Check purchasing history or use RETRY SAVE with the same request ID.`,'warn')}
-      finally{busy=false;render();}
-    }
-    $('save').onclick=()=>{try{if(pending)throw Error('Resolve the previous pending save first');pending=payload();sessionStorage.setItem(KEY,JSON.stringify(pending));send()}catch(e){notify(e.message||String(e),'bad')}};
-    $('retry').onclick=send;
-    $('cancelPending').onclick=()=>{if(!pending)return;if(!confirm('Clear this pending save? Check Purchasing History first so you do not enter the same invoice twice.'))return;pending=null;sessionStorage.removeItem(KEY);render();notify('Pending request cleared. Review purchasing history before saving again.','warn')};
-    $('new').onclick=()=>{if(!pending){reset();notify('Ready for a new purchase.')}};
-    $('item').onchange=()=>{manual=false;picked.clear();render()};
-    $('invoice').oninput=()=>{manual=false;picked.clear();if(!$('stockQty').value){const matches=state.receipts.filter(r=>r.itemCode===$('item').value&&ref(r.supplierDoc)===ref($('invoice').value));if(matches.length)$('stockQty').value=matches.reduce((n,r)=>n+possible(r),0)}render()};
-    $('showAll').onchange=render;$('stockQty').oninput=reconcileQuantity;
-    if(pending)notify('There is a pending purchase save. Use RETRY SAVE to check whether it was recorded.','warn');
-    refresh();
-  })();
-  </script>
-</body>
-</html>
-
+  <main><section class="card"><h2 id="heading">New supplier invoice</h2><form id="form">
+<div class="detailgrid"><label>Supplier<input required id="supplier" list="suppliers"></label><datalist id="suppliers"></datalist><label>Supplier invoice number<input required id="invoice"></label><label>Invoice date<input type="date" id="invoiceDate" required></label><label>Payment terms<input id="terms"></label><label>Due date<input type="date" id="dueDate"></label></div><label>General notes<input id="notes"></label>
+<div id="lines"></div><button type="button" id="add">+ Add Item</button><p id="summary"></p><button class="primary" id="save">Save Purchase</button> <button type="button" id="clear">New invoice</button></form><button id="retry" hidden>Retry same save</button><p role="status" id="msg"></p></section>
+<section class="card"><h2>Purchasing history</h2><input id="search" placeholder="Search supplier or invoice"><div id="history"></div></section></main><script>
+(()=>{
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rpc=b=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(b));
+const key='padova-v2-owner-pending-v1',fields=['supplier','invoice','invoiceDate','terms','dueDate','notes'];
+let db={items:[],historicalItems:[],receipts:[],purchases:[]},pending=JSON.parse(sessionStorage.getItem(key)||'null'),ready=false,busy=false,edit=null,lines=[];
+const blank=()=>({lineId:crypto.randomUUID(),itemCode:'',supplierUnit:'',supplierQty:'',stockQty:'',unitCost:'',manualOverride:false,receiptIds:[]});
+const original=()=>edit?.lines||(edit?[{...edit,lineId:edit.id}]:[]);
+const norm=s=>String(s||'').trim().toUpperCase();
+function lock(){Array.from($('form').elements).forEach(e=>e.disabled=busy||!!pending);$('save').disabled=!ready||busy||!!pending;$('add').disabled=$('save').disabled;$('retry').hidden=!pending;$('retry').disabled=busy}
+function reset(){edit=null;fields.forEach(k=>$(k).value='');$('invoiceDate').value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});lines=[blank()];$('heading').textContent='New supplier invoice';render()}
+function render(){$('lines').innerHTML=lines.map((l,i)=>{
+ const orig=original().find(x=>x.lineId===l.lineId),choices=db.items.concat(db.historicalItems.filter(x=>orig?.itemCode===x.code)),item=choices.find(x=>x.code===l.itemCode);
+ const input=(k,label,type)=>'<label>'+esc(label)+'<input '+(k==='unitCost'&&orig?.unitCost===''?'':'required')+' data-k="'+k+'" type="'+type+'" '+(type==='number'?'min="0" step="any"':'')+' value="'+esc(l[k])+'"></label>';
+ return '<fieldset data-i="'+i+'"><legend>Item '+(i+1)+'</legend><label>Material or packaging<select required data-k="itemCode"><option value="">Select item</option>'+choices.map(x=>'<option value="'+esc(x.code)+'" '+(x.code===l.itemCode?'selected':'')+'>'+esc(x.name+' ('+x.code+')')+'</option>').join('')+'</select></label><div class="detailgrid">'+input('supplierQty','Supplier invoice quantity','number')+input('supplierUnit','Purchasing unit','text')+input('stockQty','Operational quantity ('+(item?.unit||'—')+')','number')+input('unitCost','Rp per purchasing unit','number')+'</div><label class="toggle"><input type="checkbox" data-manual '+(l.manualOverride?'checked':'')+'> Select receipts manually</label>'+(l.manualOverride?db.receipts.filter(r=>r.itemCode===l.itemCode&&(r.availableQty||original().some(o=>o.allocations.some(a=>a.receiptId===r.id)))).map(r=>'<label class="toggle"><input type="checkbox" data-r="'+esc(r.id)+'" '+(l.receiptIds.includes(r.id)?'checked':'')+'> '+esc(r.supplierDoc+' · '+r.id+' · '+r.netQty+' '+r.unit)+'</label>').join(''):'Automatic matching by invoice reference')+'<p><output></output></p><button type="button" data-remove>Remove item</button></fieldset>'}).join('');summary();lock()}
+function summary(){let amount=0,matched=0,any=false;const units=new Map(),free=new Map(db.receipts.map(r=>[r.id,r.availableQty]));original().forEach(l=>l.allocations.forEach(a=>free.set(a.receiptId,(free.get(a.receiptId)||0)+a.qty)));
+ for(const l of lines.slice().sort((a,b)=>Number(b.manualOverride)-Number(a.manualOverride))){let qty=Number(l.stockQty),left=qty;
+ for(const r of db.receipts){if(r.itemCode!==l.itemCode||!(l.manualOverride?l.receiptIds.includes(r.id):norm(r.supplierDoc)&&norm(r.supplierDoc)===norm($('invoice').value)))continue;let take=Math.min(left,free.get(r.id));left-=take;free.set(r.id,free.get(r.id)-take)}
+ let full=qty>0&&left===0;matched+=Number(full);any ||= left<qty;const was=original().find(p=>p.lineId===l.lineId),same=was&&l.itemCode===was.itemCode&&String(l.unitCost)===String(was.unitCost)&&Number(l.supplierQty)===was.supplierQty&&l.supplierUnit===was.supplierUnit;
+ const sub=same?(was.subtotal??was.invoiceAmount):l.unitCost===''?'':Math.round(l.supplierQty*l.unitCost);amount=sub===''?NaN:amount+sub;
+ if(l.supplierUnit)units.set(l.supplierUnit,(units.get(l.supplierUnit)||0)+Number(l.supplierQty));
+ $('lines').children[lines.indexOf(l)].querySelector('output').textContent=(sub===''?'Cost pending':'Rp '+sub.toLocaleString('id-ID'))+' · '+(full?'Matched':left<qty?'Partially Matched':'Pending Matching')+' · '+(qty-left)+' / '+qty}
+ $('summary').textContent=[...units].map(([u,n])=>n+' '+u).concat((Number.isFinite(amount)?'Rp '+amount.toLocaleString('id-ID'):'Amount pending'),matched===lines.length?'Matched':any?'Partially Matched':'Pending Matching').join(' · ')}
+$('lines').oninput=e=>{let el=e.target,l=lines[el.closest('fieldset').dataset.i],k=el.dataset.k;if(!k)return;l[k]=el.value;if(k==='itemCode'){l.receiptIds=[];l.supplierUnit=db.items.find(x=>x.code===l.itemCode)?.purchasingUnit||'';render()}else summary()};
+$('lines').onchange=e=>{let el=e.target,l=lines[el.closest('fieldset').dataset.i];if(el.hasAttribute('data-manual')){l.manualOverride=el.checked;render()}if(el.dataset.r){l.receiptIds=el.checked?[...l.receiptIds,el.dataset.r]:l.receiptIds.filter(r=>r!==el.dataset.r);summary()}};
+$('lines').onclick=e=>{if(e.target.hasAttribute('data-remove')&&lines.length>1){lines.splice(e.target.closest('fieldset').dataset.i,1);render()}};
+$('invoice').oninput=summary;$('clear').onclick=reset;$('add').onclick=()=>{lines.push(blank());render()};
+function history(){let q=norm($('search').value),ps=db.purchases.filter(p=>norm(p.supplier+' '+p.invoice).includes(q)).reverse();$('history').innerHTML=ps.slice(0,60).map(p=>'<p><button data-id="'+esc(p.id)+'">Edit</button> '+esc(p.supplier+' · '+p.invoice+' · '+p.status)+' · '+(p.invoiceAmount===''?'Cost pending':'Rp '+Number(p.invoiceAmount).toLocaleString('id-ID'))+'</p>').join('')+(ps.length>60?'Search to see older records.':'')}
+$('search').oninput=history;$('history').onclick=e=>{if(busy||pending||!e.target.dataset.id)return;edit=db.purchases.find(p=>p.id===e.target.dataset.id);fields.forEach(k=>$(k).value=edit[k]||'');lines=original().map(p=>({...blank(),...p,receiptIds:p.receiptIds||p.allocations.map(a=>a.receiptId),manualOverride:p.manualOverride??edit.mode==='MANUAL'}));$('heading').textContent='Edit '+edit.invoice;render();$('heading').scrollIntoView()};
+async function refresh(){let r=await rpc({action:'snapshot'});if(!r?.ok)throw Error(r?.message||'Could not load purchases');db=r;ready=true;$('suppliers').innerHTML=[...new Set(db.purchases.map(p=>p.supplier))].map(s=>'<option value="'+esc(s)+'"></option>').join('');history();render()}
+async function send(){if(!pending||busy)return;busy=true;lock();try{let r=await rpc(pending);if(r?.validation){pending=null;sessionStorage.removeItem(key);$('msg').textContent=r.message;return}if(!r?.ok)throw Error(r?.message||'No save confirmation');sessionStorage.removeItem(key);pending=null;reset();$('msg').textContent='Saved purchase '+r.purchaseId;await refresh()}catch(e){$('msg').textContent=(pending?'Save unconfirmed. Retry uses the original request ID. ':'Saved. Refresh failed. ')+e.message}finally{busy=false;lock()}}
+$('form').onsubmit=e=>{e.preventDefault();if(!ready||pending||busy)return;pending={action:'saveInvoicePurchase',requestId:crypto.randomUUID(),purchaseId:edit?.id||'',revision:edit?.revision||0,...Object.fromEntries(fields.map(k=>[k,$(k).value])),lines:lines.map(({lineId,itemCode,stockQty,supplierQty,supplierUnit,unitCost,manualOverride,receiptIds})=>({lineId,itemCode,stockQty,supplierQty,supplierUnit,unitCost,manualOverride,receiptIds}))};sessionStorage.setItem(key,JSON.stringify(pending));send()};
+$('retry').onclick=send;reset();refresh().catch(e=>$('msg').textContent=e.message)
+})();</script></body></html>
