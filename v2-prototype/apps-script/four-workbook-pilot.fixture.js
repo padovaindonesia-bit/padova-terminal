@@ -550,7 +550,21 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       must(mixed.lines[1].stockUnit==='pc'&&mixed.invoiceAmount===1350&&mixed.status==='PENDING MATCHING','pack and roll quantities are independent');
       const finish={...supReq,supplier:'MULTI',amount:90,requestId:'m-final',allocations:[{key:bills().find(b=>b.invoice==='M1').key,amount:90}]};
       must(v2OwnerApi(finish).ok&&bills().find(b=>b.invoice==='M1').outstanding===0,'settle remaining balance');
-      must(moves()===baseline,'purchasing leaves movements unchanged');
+      inventory.appendRow(['HCSSP01','Dacron','Raw Material','ball',0,'YES','','kg']);
+      inventory.appendRow(['PEKM03','Padding','Raw Material','roll',0,'YES','','kg']);
+      const unitMoves=moves();
+      v2StockIn_({itemCode:'HCSSP01',qty:4,staffId:'TEST',supplierDoc:'U1',requestId:'unit-receipt'});
+      const invoice={...mb,requestId:'unit-save',invoice:'U1',lines:[
+        {...line('dacron',150,10,22000),itemCode:'HCSSP01',supplierUnit:'kg',stockUnit:'ball'},
+        {...line('padding',15.7,1,40000),itemCode:'PEKM03',supplierUnit:'kg',stockUnit:'roll',adjustmentMinus:1000}]};
+      const us=v2OwnerApi(invoice);must(us.ok,'purchase with independent units');
+      const getUnit=()=>v2OwnerData_(v2Open_()).purchases.find(p=>p.id===us.purchaseId);
+      must(getUnit().invoiceAmount===3927000&&getUnit().lines[0].matchedQty===4&&getUnit().lines[1].stockUnit==='roll','purchase pricing, adjustments and partial ball receipt');
+      const change={...invoice,purchaseId:us.purchaseId,revision:1,requestId:'unit-edit',lines:[{...invoice.lines[0],stockUnit:'pack',stockQty:3},invoice.lines[1]]};
+      must(v2OwnerApi(change).ok&&getUnit().lines[0].matchedQty===0&&getUnit().lines[0].stockUnit==='pack'&&getUnit().invoiceAmount===3927000,'editing production units prevents cross-unit matches');
+      must(v2OwnerApi(change).duplicate&&v2SupplierBills_(v2Open_()).filter(b=>b.invoice==='U1').length===1,'single payable and duplicate protection');
+      must(moves()===unitMoves+1,'only physical receipt increased stock');
+      must(unitMoves===baseline,'purchasing leaves movements unchanged');
     }
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
