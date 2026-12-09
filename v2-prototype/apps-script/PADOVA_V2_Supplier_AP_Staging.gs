@@ -33,7 +33,9 @@ function v2SupplierBills_(ss){
     const key=v2SupplierKey_(supplier,invoice);let b=map.get(key);
     if(!b){b={key,supplier,invoice,date:v2FinanceDate_(r[3]),total:0,unknownLines:0,lineCount:0,purchaseIds:[],dateConflict:false,paid:0};map.set(key,b)}
     const date=v2FinanceDate_(r[3]);if(b.date!==date)b.dateConflict=true;
-    b.purchaseIds.push(String(r[0]));b.lineCount++;
+    b.purchaseIds.push(String(r[0]));if(String(r[19]).startsWith('MULTI:')){
+      const header=JSON.parse(String(r[19]).slice(6));b.lineCount+=header.lines.length;b.headerTerms=header.terms;b.headerDue=header.dueDate;
+    }else b.lineCount++;
     if(r[10]===''||r[10]===null||r[10]===undefined||!Number.isSafeInteger(Number(r[10]))||Number(r[10])<0)b.unknownLines++;
     else b.total+=Number(r[10]);
   });
@@ -41,7 +43,7 @@ function v2SupplierBills_(ss){
   const paid=new Map();v2SupplierPaymentRows_(ss).filter(r=>v2Ref_(r[10])==='ACTIVE').forEach(r=>v2SupplierAllocations_(ss,String(r[0]),Number(r[11])||1).forEach(a=>paid.set(a.key,(paid.get(a.key)||0)+a.amount)));
   const today=Utilities.formatDate(new Date(),'Asia/Jakarta','yyyy-MM-dd');
   bills.forEach(b=>{
-    const term=terms.get(b.key);b.dueDate=term?.date||'';b.termsNote=term?.note||'';b.termRevision=term?.revision||0;
+    const term=terms.get(b.key);b.dueDate=term?term.date:b.headerDue||'';b.termsNote=term?term.note:b.headerTerms||'';b.termRevision=term?.revision||0;
     b.paid=paid.get(b.key)||0;b.complete=b.unknownLines===0;
     b.outstanding=b.complete?Math.max(0,b.total-b.paid):null;
     b.overallocated=b.complete?Math.max(0,b.paid-b.total):0;
