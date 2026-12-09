@@ -96,7 +96,12 @@
     function notify(message,type='ok'){$('status').textContent=message;$('status').className='status'+(type==='ok'?'':' '+type)}
     function rpc(body){return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body))}
     function current(){return state.purchases.find(p=>p.id===editingId)}
-    function item(){return state.items.find(i=>i.code===$('item').value)}
+    function choices(){
+      const available=state.items.filter(i=>i.active&&['RAW_MATERIAL','PACKAGING'].includes(i.category));
+      const original=state.purchases.find(p=>p.id===editingId);
+      return available.concat((state.historicalItems||[]).filter(i=>original&&i.code===original.itemCode));
+    }
+    function item(){return choices().find(i=>i.code===$('item').value)}
     function ownQty(id){return current()?.allocations?.find(a=>a.receiptId===id)?.qty||0}
     function possible(r){return Math.max(0,Number(r.availableQty||0)+ownQty(r.id))}
     function qtySelected(){return [...picked].reduce((n,id)=>{const r=state.receipts.find(x=>x.id===id);return n+(r?possible(r):0)},0)}
@@ -104,7 +109,7 @@
     function showBusy(){
       const disabled=busy||!!pending;
       document.querySelectorAll('input,select,textarea').forEach(e=>e.disabled=disabled);
-      $('save').disabled=disabled||!state.items.length;
+      $('save').disabled=disabled||!choices().length;
       $('new').disabled=disabled;
       $('retry').disabled=busy;$('cancelPending').disabled=busy;
       $('pendingTitle').textContent=busy?'Saving purchase…':'Save confirmation uncertain';
@@ -120,7 +125,7 @@
     }
     function edit(id){
       const p=state.purchases.find(x=>x.id===id);if(!p||pending)return;
-      editingId=id;manual=p.mode==='MANUAL';picked=new Set((p.allocations||[]).map(a=>a.receiptId));
+      editingId=id;render();manual=p.mode==='MANUAL';picked=new Set((p.allocations||[]).map(a=>a.receiptId));
       $('supplier').value=p.supplier;$('invoice').value=p.invoice;$('item').value=p.itemCode;$('stockQty').value=p.stockQty;
       $('unitCost').value=p.unitCost===''?'':p.unitCost;
       $('supplierQty').value=p.supplierQty===p.stockQty&&p.supplierUnit===p.stockUnit?'':p.supplierQty;
@@ -146,9 +151,10 @@
     }
     function render(){
       const selected=$('item').value;
-      $('item').innerHTML='<option value="">Select item…</option>'+state.items.map(i=>`<option value="${esc(i.code)}">${esc(i.name)} (${esc(i.code)})</option>`).join('');
-      $('item').value=state.items.some(i=>i.code===selected)?selected:'';
+      $('item').innerHTML='<option value="">Select item…</option>'+choices().map(i=>`<option value="${esc(i.code)}">${esc(i.name)} (${esc(i.code)})</option>`).join('');
+      $('item').value=choices().some(i=>i.code===selected)?selected:'';
       $('unit').textContent=item()?.unit||'—';
+      $('supplierUnit').placeholder=item()?.purchasingUnit||'Supplier invoice unit';
       const doc=ref($('invoice').value),code=$('item').value;
       const matching=state.receipts.filter(r=>r.itemCode===code&&possible(r)>0&&doc&&ref(r.supplierDoc)===doc);
       const candidates=state.receipts.filter(r=>r.itemCode===code&&possible(r)>0&&($('showAll').checked||(doc&&ref(r.supplierDoc)===doc)||picked.has(r.id)));
@@ -204,3 +210,4 @@
   </script>
 </body>
 </html>
+
