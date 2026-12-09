@@ -566,6 +566,24 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       must(moves()===unitMoves+1,'only physical receipt increased stock');
       must(unitMoves===baseline,'purchasing leaves movements unchanged');
     }
+
+    {
+      const issued=customInv[0], refs=issued.deliveryReferences;
+      must(refs.length===2&&refs.includes(customFirst.sjNo)&&refs.includes(customSecond.sjNo),'both contributing SJs frozen at issuance');
+      must(issued.customer===customEdited.customer&&issued.lines.every(l=>customEdited.items.some(i=>
+        i.id===l.id&&i.itemCode===l.itemCode&&i.notes===l.notes&&i.qty===l.qty&&i.price===l.price&&i.adjustment===l.adjustment)),'invoice preserves order header and every variant');
+      const d=v2AllDispatchStats_(ss).dispatches.find(d=>d.sjNo===customSecond.sjNo&&d.itemCode===mat200.itemCode);
+      const fix={action:'dispatchCorrect',requestId:'reverse-custom',dispatchId:d.id,qty:d.net,reason:'Fixture full line reversal',staffId:'OWNER'};
+      const beforeStock=v2Stock_(ss,v2FindItem_(ss,d.itemCode));
+      const undo=v2OwnerApi(fix);
+      must(undo.ok&&undo.stockAfter===beforeStock+d.net&&undo.dispatchRemaining===0,'full line reversal restores exact stock');
+      must(v2OwnerApi(fix).duplicate&&!v2OwnerApi({...fix,requestId:'over-reverse'}).ok,'retry and over-reversal guard');
+      must(v2OwnerApi({action:'invoiceSnapshot'}).invoices.find(i=>i.id===issued.id).requiresReview,'corrected final delivery flags immutable invoice');
+      const other=v2OwnerApi({action:'saveSO',requestId:'reserve-two',customer:'TEST',soNo:'RESERVE-TWO',status:'Confirmed',orderDate:'2026-12-01',items:[{itemCode:d.itemCode,qty:1,price:100}]});
+      must(other.ok,'second confirmed SO');
+      const outstanding=v2OwnerApi({action:'dispatchLookup',soNo:customSecond.soNo}).items.find(l=>l.soLineId===d.soLineId);
+      must(outstanding.remaining===d.net&&outstanding.reserved===d.net+1&&outstanding.dispatchable===0,'reserve restored stock across competing confirmed orders');
+    }
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
