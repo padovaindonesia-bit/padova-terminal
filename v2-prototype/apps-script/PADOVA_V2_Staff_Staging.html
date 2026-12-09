@@ -58,6 +58,9 @@
     <h2>Catat pergerakan stok</h2>
     <label for="staffId">Nama / kode staf</label>
     <input id="staffId" autocomplete="off" placeholder="Nama staf">
+    <label for="activity">Aktivitas stok</label>
+    <select id="activity"><option value="">Scan / ketik kode</option><option value="RAW_MATERIAL">Penerimaan / pemakaian bahan &amp; kemasan</option><option value="FINISHED_GOODS">Hasil / koreksi produksi barang jadi</option></select>
+    <select id="stockChoice" aria-label="Pilih barang" hidden></select>
     <label for="itemCode">Kode barang / hasil scan QR</label>
     <div class="row"><input id="itemCode" autocapitalize="characters" autocomplete="off" placeholder="Contoh: TEST-DACRON"><button id="lookup" class="ghost" type="button">Cari</button></div>
     <p class="subtle">Untuk uji awal, ketik kode barang lalu tekan Cari. Kamera QR akan disambungkan setelah pengujian ini.</p>
@@ -90,7 +93,7 @@
     const locked=busy||Boolean(pending);
     $('lookup').disabled=locked; $('stockIn').disabled=locked; $('stockOut').disabled=locked;
     $('retry').disabled=busy||!deviceToken; $('discard').disabled=busy;
-    for(const id of ['staffId','itemCode','qty','supplierDoc'])$(id).disabled=locked;
+    for(const id of ['staffId','itemCode','qty','supplierDoc','activity','stockChoice'])$(id).disabled=locked;
     document.querySelectorAll('[data-step]').forEach(b=>b.disabled=locked);
     $('clearQty').disabled=locked;
   }
@@ -117,7 +120,7 @@
       ensureDevice(); if(pending)throw Error('Selesaikan transaksi tertunda terlebih dahulu.');
       const code=$('itemCode').value.trim(); if(!code)throw Error('Masukkan kode barang.');
       busy=true;renderDisabled();
-      const result=await runServer({action:'itemLookup',itemCode:code,deviceToken});
+      const result=await runServer({action:'itemLookup',itemCode:code,itemType:$('activity').value,deviceToken});
       if(!result?.ok)throw Error(result?.message||'Barang tidak ditemukan.');
       currentItem={code:result.itemCode,name:result.itemName,type:result.itemType,unit:result.unit,todayQty:Number(result.todayQty)||0};
       $('itemName').textContent=result.itemName; $('itemCodeLabel').textContent=result.itemCode;
@@ -132,7 +135,7 @@
   }
   function resetEntry() {
     currentItem=null;$('itemCard').style.display='none';
-    for(const id of ['staffId','itemCode','qty','supplierDoc'])$(id).value='';
+    for(const id of ['staffId','itemCode','qty','supplierDoc','activity','stockChoice'])$(id).value='';
     renderItemActions();
   }
   async function sendPending() {
@@ -162,6 +165,20 @@
     } catch(err) { status(err.message||String(err),'error'); }
   }
   $('applyToken').onclick=()=>{ deviceToken=$('deviceToken').value.trim();$('deviceToken').value='';$('deviceState').textContent=deviceToken?'Token tersedia untuk sesi ini.':'Belum aktif';status(deviceToken?'Perangkat uji siap.':'Token tidak boleh kosong.',deviceToken?'ok':'error');renderDisabled();};
+  $('activity').onchange=async()=>{
+    currentItem=null;$('itemCard').style.display='none';$('itemCode').value='';
+    const select=$('stockChoice');select.hidden=true;select.replaceChildren(new Option('Pilih barang',''));
+    const itemType=$('activity').value;if(!itemType)return;
+    try{
+      ensureDevice();busy=true;renderDisabled();
+      const result=await runServer({action:'stockChoices',itemType,deviceToken});
+      if(!result.ok)throw Error(result.message);
+      for(const item of result.items)select.add(new Option(item.name+' ('+item.code+')',item.code));
+      select.hidden=false;
+    }catch(e){status(e.message,'error');$('activity').value=''}
+    finally{busy=false;renderDisabled()}
+  };
+  $('stockChoice').onchange=()=>{$('itemCode').value=$('stockChoice').value;if($('itemCode').value)lookup()};
   $('lookup').onclick=lookup;
   $('itemCode').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();lookup();}});
   $('qty').addEventListener('focus',event=>event.target.select());
@@ -178,3 +195,4 @@
 </script>
 </body>
 </html>
+
