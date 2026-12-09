@@ -980,6 +980,8 @@ function v2OwnerData_(ss){
   }));
   const receiptsById=new Map(receipts.map(r=>[r.id,r]));
   const linkRows=v2Rows_(v2Sheet_(ss,'Purchase Receipt Links'),7);
+  const byRevision=new Map();
+  linkRows.forEach(r=>{const key=JSON.stringify([String(r[1]),Number(r[6])]);if(!byRevision.has(key))byRevision.set(key,[]);byRevision.get(key).push(r)});
   const rawPurchases=v2Rows_(v2Sheet_(ss,'Purchasing'),20).filter(r=>String(r[0]||''));
   const purchases=rawPurchases.map(r=>({
     id:String(r[0]),supplier:String(r[1]||''),invoice:String(r[2]||''),invoiceDate:r[3] instanceof Date?Utilities.formatDate(r[3],'Asia/Jakarta','yyyy-MM-dd'):String(r[3]||''),
@@ -996,7 +998,7 @@ function v2OwnerData_(ss){
       Object.assign(p,JSON.parse(p.mode.slice(6)));p.mode='MULTI';
       p.allocations=p.lines.flatMap(l=>l.allocations);
     }else if(p.revision){
-      p.allocations=linkRows.filter(r=>String(r[1])===p.id&&Number(r[6])===p.revision)
+      p.allocations=(byRevision.get(JSON.stringify([p.id,p.revision]))||[])
         .map(r=>({receiptId:String(r[2]),qty:Number(r[4])||0}));
     }else{
       const ids=String(rawPurchases[index][11]||'').split(',').map(x=>x.trim()).filter(Boolean);
@@ -1152,12 +1154,26 @@ function v2SaveInvoicePurchase_(body){
       if(new Set(receiptIds).size!==receiptIds.length)throw Error('Duplicate receipt selection');
       return {lineId,itemCode:item.code,supplierQty,supplierUnit,stockQty,stockUnit:item.unit,unitCost,subtotal,manualOverride,receiptIds,allocations:[]};
     });
+    // Retain existing allocations on untouched lines before sharing free receipts.
+    if(old&&v2Ref_(old.invoice)===v2Ref_(invoice)){
+      for(const l of lines){
+        const p=prior.find(p=>p.lineId===l.lineId);
+        if(!p||p.itemCode!==l.itemCode||p.stockQty!==l.stockQty||Boolean(p.manualOverride)!==l.manualOverride||
+          (l.manualOverride&&JSON.stringify(p.receiptIds)!==JSON.stringify(l.receiptIds)))continue;
+        for(const a of p.allocations){
+          const qty=Math.min(a.qty,free.get(a.receiptId)||0);
+          if(qty){l.allocations.push({receiptId:a.receiptId,qty});free.set(a.receiptId,free.get(a.receiptId)-qty)}
+        }
+      }
+    }
     // Reserve explicitly selected receipts first, sharing each remaining quantity once.
     for(const l of lines.slice().sort((a,b)=>Number(b.manualOverride)-Number(a.manualOverride))){
       const candidates=state.receipts.filter(r=>r.itemCode===l.itemCode&&(l.manualOverride?l.receiptIds.includes(r.id):v2Ref_(r.supplierDoc)===v2Ref_(invoice)));
       if(l.manualOverride&&candidates.length!==l.receiptIds.length)throw Error('Receipt does not match the selected item');
-      let remaining=l.stockQty;
-      for(const r of candidates){const qty=Math.min(remaining,free.get(r.id));if(qty>0){l.allocations.push({receiptId:r.id,qty});remaining-=qty;free.set(r.id,free.get(r.id)-qty)}}
+      let remaining=l.stockQty-l.allocations.reduce((sum,a)=>sum+a.qty,0);
+      for(const r of candidates){const qty=Math.min(remaining,free.get(r.id));if(qty>0){const priorAllocation=l.allocations.find(a=>a.receiptId===r.id);
+        if(priorAllocation)priorAllocation.qty+=qty;else l.allocations.push({receiptId:r.id,qty});
+        remaining-=qty;free.set(r.id,free.get(r.id)-qty)}}
       l.matchedQty=l.stockQty-remaining;l.status=remaining===0?'MATCHED':l.matchedQty?'PARTIALLY MATCHED':'PENDING MATCHING';
     }
     const total=lines.some(l=>l.subtotal==='')?'':lines.reduce((n,l)=>n+l.subtotal,0);
