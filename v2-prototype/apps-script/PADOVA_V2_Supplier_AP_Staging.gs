@@ -40,7 +40,8 @@ function v2SupplierBills_(ss){
     else b.total+=Number(r[10]);
   });
   const bills=[...map.values()];
-  const paid=new Map();v2SupplierPaymentRows_(ss).filter(r=>v2Ref_(r[10])==='ACTIVE').forEach(r=>v2SupplierAllocations_(ss,String(r[0]),Number(r[11])||1).forEach(a=>paid.set(a.key,(paid.get(a.key)||0)+a.amount)));
+  const paid=new Map(),active=new Map(v2SupplierPaymentRows_(ss).filter(r=>v2Ref_(r[10])==='ACTIVE').map(r=>[String(r[0]),Number(r[11])||1]));
+  v2SupplierAllocRows_(ss).forEach(r=>{if(active.get(String(r[1]))===Number(r[6])){const key=String(r[2]);paid.set(key,(paid.get(key)||0)+Number(r[5]))}});
   const today=Utilities.formatDate(new Date(),'Asia/Jakarta','yyyy-MM-dd');
   bills.forEach(b=>{
     const term=terms.get(b.key);b.dueDate=term?term.date:b.headerDue||'';b.termsNote=term?term.note:b.headerTerms||'';b.termRevision=term?.revision||0;
