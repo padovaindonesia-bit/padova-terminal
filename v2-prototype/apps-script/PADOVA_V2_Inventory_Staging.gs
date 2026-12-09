@@ -1069,7 +1069,7 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
   // The payable belongs to the invoice; editing a paid invoice must never
   // strand allocations or reduce the obligation below its allocated payments.
   v2SupplierValidatePurchaseEdit_(ss,existing,supplier,invoice,amount);
-  const candidates=state.receipts.filter(r=>v2Code_(r.itemCode)===v2Code_(item.code)&&
+  const candidates=state.receipts.filter(r=>v2Code_(r.itemCode)===v2Code_(item.code)&&v2PurchaseUnitKey_(r.unit)===v2PurchaseUnitKey_(item.unit)&&
     (manual?selectedIds.includes(r.id):v2Ref_(r.supplierDoc)===v2Ref_(invoice)));
   if(manual&&candidates.length!==selectedIds.length)throw Error('Selected receipt does not belong to the chosen item');
   const ownAmounts=new Map((existing?.allocations||[]).map(a=>[a.receiptId,a.qty]));
@@ -1110,6 +1110,10 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
 
 
 
+function v2PurchaseUnitKey_(unit){
+  const key=String(unit||'').trim().toLowerCase();
+  return ({pcs:'pc',balls:'ball',rolls:'roll',packs:'pack'})[key]||key;
+}
 function v2SaveInvoicePurchase_(body){
   let writing=false;
   try{return v2Lock_(function(ss){
@@ -1142,25 +1146,31 @@ function v2SaveInvoicePurchase_(body){
       const original=prior.find(l=>l.lineId===lineId);
       if(!item||(!(item.active&&['RAW_MATERIAL','PACKAGING'].includes(item.category))&&original?.itemCode!==item.code))throw Error('Select an active purchasing item');
       const supplierQty=v2PurchaseNumber_(input.supplierQty,'purchasing quantity',false),stockQty=v2PurchaseNumber_(input.stockQty,'operational quantity',false);
-      const supplierUnit=v2SafeText_(input.supplierUnit,40);
+      const supplierUnit=v2SafeText_(input.supplierUnit,40),stockUnit=v2SafeText_(input.stockUnit??original?.stockUnit??item.unit,40);
+      if(!stockUnit)throw Error('Enter a Production Unit');
       if(!supplierUnit)throw Error('Enter purchasing unit');
       const noCost=String(input.unitCost??'').trim()==='';
       if(noCost&&(!original||original.unitCost!==''))throw Error('Enter cost per purchasing unit');
       const unitCost=noCost?'':v2PurchaseNumber_(input.unitCost,'unit cost',true);
       // Keep a historical explicit amount or unknown cost when its pricing inputs are unchanged.
-      const subtotal=original&&original.itemCode===item.code&&original.unitCost===unitCost&&original.supplierQty===supplierQty&&original.supplierUnit===supplierUnit?
-        (original.subtotal??original.invoiceAmount):(noCost?'':Math.round(unitCost*supplierQty));
+      const adjustmentPlus=v2PurchaseNumber_(input.adjustmentPlus??original?.adjustmentPlus??0,'positive adjustment',true);
+      const adjustmentMinus=v2PurchaseNumber_(input.adjustmentMinus??original?.adjustmentMinus??0,'negative adjustment',true);
+      const base=original&&original.itemCode===item.code&&original.unitCost===unitCost&&original.supplierQty===supplierQty&&original.supplierUnit===supplierUnit?
+        ((original.subtotal??original.invoiceAmount)===''?'':(original.subtotal??original.invoiceAmount)-(original.adjustmentPlus||0)+(original.adjustmentMinus||0)):(noCost?'':Math.round(unitCost*supplierQty));
+      const subtotal=base===''?'':base+adjustmentPlus-adjustmentMinus;
+      if(subtotal!==''&&(!Number.isSafeInteger(subtotal)||subtotal<0))throw Error('Invalid adjusted line amount');
       const manualOverride=input.manualOverride===true,receiptIds=manualOverride?(input.receiptIds||[]).map(String):[];
       if(new Set(receiptIds).size!==receiptIds.length)throw Error('Duplicate receipt selection');
-      return {lineId,itemCode:item.code,supplierQty,supplierUnit,stockQty,stockUnit:item.unit,unitCost,subtotal,manualOverride,receiptIds,allocations:[]};
+      return {lineId,itemCode:item.code,supplierQty,supplierUnit,stockQty,stockUnit,unitCost,adjustmentPlus,adjustmentMinus,subtotal,manualOverride,receiptIds,allocations:[]};
     });
     // Retain existing allocations on untouched lines before sharing free receipts.
     if(old&&v2Ref_(old.invoice)===v2Ref_(invoice)){
       for(const l of lines){
         const p=prior.find(p=>p.lineId===l.lineId);
-        if(!p||p.itemCode!==l.itemCode||p.stockQty!==l.stockQty||Boolean(p.manualOverride)!==l.manualOverride||
+        if(!p||p.itemCode!==l.itemCode||p.stockQty!==l.stockQty||v2PurchaseUnitKey_(p.stockUnit)!==v2PurchaseUnitKey_(l.stockUnit)||Boolean(p.manualOverride)!==l.manualOverride||
           (l.manualOverride&&JSON.stringify(p.receiptIds)!==JSON.stringify(l.receiptIds)))continue;
         for(const a of p.allocations){
+          if(v2PurchaseUnitKey_(state.receipts.find(r=>r.id===a.receiptId)?.unit)!==v2PurchaseUnitKey_(l.stockUnit))continue;
           const qty=Math.min(a.qty,free.get(a.receiptId)||0);
           if(qty){l.allocations.push({receiptId:a.receiptId,qty});free.set(a.receiptId,free.get(a.receiptId)-qty)}
         }
@@ -1168,8 +1178,8 @@ function v2SaveInvoicePurchase_(body){
     }
     // Reserve explicitly selected receipts first, sharing each remaining quantity once.
     for(const l of lines.slice().sort((a,b)=>Number(b.manualOverride)-Number(a.manualOverride))){
-      const candidates=state.receipts.filter(r=>r.itemCode===l.itemCode&&(l.manualOverride?l.receiptIds.includes(r.id):v2Ref_(r.supplierDoc)===v2Ref_(invoice)));
-      if(l.manualOverride&&candidates.length!==l.receiptIds.length)throw Error('Receipt does not match the selected item');
+      const candidates=state.receipts.filter(r=>r.itemCode===l.itemCode&&v2PurchaseUnitKey_(r.unit)===v2PurchaseUnitKey_(l.stockUnit)&&(l.manualOverride?l.receiptIds.includes(r.id):v2Ref_(r.supplierDoc)===v2Ref_(invoice)));
+      if(l.manualOverride&&candidates.length!==l.receiptIds.length)throw Error('Receipt must match the selected item and Production Unit');
       let remaining=l.stockQty-l.allocations.reduce((sum,a)=>sum+a.qty,0);
       for(const r of candidates){const qty=Math.min(remaining,free.get(r.id));if(qty>0){const priorAllocation=l.allocations.find(a=>a.receiptId===r.id);
         if(priorAllocation)priorAllocation.qty+=qty;else l.allocations.push({receiptId:r.id,qty});
