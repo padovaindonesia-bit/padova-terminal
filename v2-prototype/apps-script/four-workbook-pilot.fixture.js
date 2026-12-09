@@ -519,6 +519,39 @@ function runPadovaFourWorkbookPilot(sourceCode) {
     inventory.rows.find(r=>r[0]==='T-PACK')[5]='NO';
     must(v2OwnerApi({...pack,requestId:'cat-edit-pack',purchaseId:oldPack.id,notes:'edited'}).ok,'inactive purchase editable');
     must(!v2OwnerApi({...pack,requestId:'cat-new-pack',invoice:'new-pack'}).ok,'inactive new purchase blocked');
+
+    {
+      inventory.appendRow(['M-ROLL','Fabric test','Raw Material','m',0,'YES','','roll']);
+      for(const [qty,doc,id] of [[10,'M1','rm1'],[12,'M1','rm2'],[20,'OTHER','rm3']])
+        v2StockIn_({itemCode:'M-ROLL',qty,staffId:'TEST',supplierDoc:doc,requestId:id});
+      const moves=()=>v2Rows_(v2Sheet_(v2Open_(),'Stock Movements'),12).length;
+      const baseline=moves(),line=(lineId,supplierQty,stockQty,unitCost)=>({lineId,itemCode:'M-ROLL',supplierUnit:'roll',supplierQty,stockQty,unitCost});
+      const mb={action:'saveInvoicePurchase',requestId:'m-save',invoiceDate:'2026-12-01',invoice:'M1',supplier:'MULTI',terms:'30 days',dueDate:'2026-12-31',lines:[line('one',2,15,100),line('two',1,10,90)]};
+      const saved=v2OwnerApi(mb);must(saved.ok,'multi item save '+saved.message);
+      const read=()=>v2OwnerData_(v2Open_()).purchases.find(p=>p.id===saved.purchaseId);
+      const first=read();must(first.invoiceAmount===290&&first.lines[0].allocations.length===2&&first.lines[1].matchedQty===7,'split receipts and independent units');
+      must(v2OwnerApi(mb).duplicate&&!v2OwnerApi({...mb,requestId:'m-other'}).ok,'retries and duplicate reference');
+      const receipt=v2OwnerData_(v2Open_()).receipts.find(r=>r.supplierDoc==='OTHER');
+      const correction={...mb,purchaseId:saved.purchaseId,requestId:'m-edit',revision:1,lines:[mb.lines[0],{...mb.lines[1],manualOverride:true,receiptIds:[receipt.id]}]};
+      must(v2OwnerApi(correction).ok&&read().status==='MATCHED','manual line matching');
+      must(JSON.stringify(first.lines[0])===JSON.stringify(read().lines[0]),'preserve other line');
+      const bills=()=>v2SupplierBills_(v2Open_()).filter(b=>b.supplier==='MULTI');
+      must(bills().length===1&&bills()[0].total===290&&bills()[0].dueDate==='2026-12-31','invoice level AP');
+      must(v2OwnerApi({...supReq,requestId:'m-pay',supplier:'MULTI',amount:200,allocations:[{key:bills()[0].key,amount:200}]}).ok&&bills()[0].outstanding===90,'partial supplier payment');
+      must(!v2OwnerApi({...correction,revision:2,requestId:'m-low',lines:[mb.lines[1]]}).ok,'reject invoice below allocated payments');
+      must(!v2OwnerApi({...correction,requestId:'m-stale'}).ok,'reject stale edit');
+      const interrupted={...mb,invoice:'M2',requestId:'m-interrupt',lines:[line('only',1,5,10)]};
+      v2Sheet_(v2Open_(),'Purchase Save Requests').failNext=true;
+      must(!v2OwnerApi(interrupted).ok&&v2OwnerApi(interrupted).duplicate,'recover interrupted single-item save');
+      inventory.appendRow(['M-BAG','Bag','Packaging','pc',0,'YES','','pack']);
+      const distinct={...mb,requestId:'m-distinct',invoice:'M3',lines:[line('fabric',3,120,400),{...line('bags',2,48,75),itemCode:'M-BAG',supplierUnit:'pack'}]};
+      const two=v2OwnerApi(distinct);must(two.ok,'two distinct purchased items');
+      const mixed=v2OwnerData_(v2Open_()).purchases.find(p=>p.id===two.purchaseId);
+      must(mixed.lines[1].stockUnit==='pc'&&mixed.invoiceAmount===1350&&mixed.status==='PENDING MATCHING','pack and roll quantities are independent');
+      const finish={...supReq,supplier:'MULTI',amount:90,requestId:'m-final',allocations:[{key:bills().find(b=>b.invoice==='M1').key,amount:90}]};
+      must(v2OwnerApi(finish).ok&&bills().find(b=>b.invoice==='M1').outstanding===0,'settle remaining balance');
+      must(moves()===baseline,'purchasing leaves movements unchanged');
+    }
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
