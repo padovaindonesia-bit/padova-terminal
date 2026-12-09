@@ -912,6 +912,7 @@ function v2OwnerApi(body){
     v2AuthorizeOwner_();
     if(!body||typeof body!=='object')throw Error('Invalid owner request');
     if(body.action==='snapshot')return Object.assign({ok:true},v2OwnerData_(v2Open_()));
+    if(body.action==='saveInvoicePurchase')return v2SaveInvoicePurchase_(body);
     if(body.action==='savePurchase')return v2SavePurchase_(body);
     if(body.action==='dispatchChoices')return Object.assign({ok:true},v2DispatchChoices_(v2Open_()));
     if(body.action==='dispatchLookup')return Object.assign({ok:true},v2DispatchLookup_(v2Open_(),body.soNo));
@@ -991,7 +992,10 @@ function v2OwnerData_(ss){
   // Legacy demo Purchasing rows used their single Goods Receipt ID before the
   // revisioned link ledger existed. Honor those links without altering history.
   purchases.forEach((p,index)=>{
-    if(p.revision){
+    if(p.mode.startsWith('MULTI:')){
+      Object.assign(p,JSON.parse(p.mode.slice(6)));p.mode='MULTI';
+      p.allocations=p.lines.flatMap(l=>l.allocations);
+    }else if(p.revision){
       p.allocations=linkRows.filter(r=>String(r[1])===p.id&&Number(r[6])===p.revision)
         .map(r=>({receiptId:String(r[2]),qty:Number(r[4])||0}));
     }else{
@@ -1015,7 +1019,7 @@ function v2OwnerData_(ss){
     delete p.payloadHash;
     delete p.requestId;
   });
-  const used=new Set(purchases.map(p=>v2Code_(p.itemCode)));
+  const used=new Set(purchases.flatMap(p=>(p.lines||[p]).map(l=>v2Code_(l.itemCode))));
   const historicalItems=catalog.filter(i=>used.has(v2Code_(i.code))&&!items.includes(i));
   return {items,historicalItems,receipts,purchases};
 }
@@ -1039,6 +1043,7 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
   const id=String(body.purchaseId||'');
   const existing=id?state.purchases.find(p=>p.id===id):null;
   if(id&&!existing)throw Error('Purchase not found; refresh and try again');
+  if(existing?.lines||state.purchases.some(p=>p.lines&&v2Ref_(p.supplier)===v2Ref_(supplier)&&v2Ref_(p.invoice)===v2Ref_(invoice)))throw Error('Use the invoice editor for this purchase');
   const manual=body.manualOverride===true;
   const selectedIds=Array.isArray(body.receiptIds)?body.receiptIds.map(String):[];
   if(selectedIds.length>30||new Set(selectedIds).size!==selectedIds.length)throw Error('Receipt selection is invalid');
@@ -1102,3 +1107,76 @@ function v2SavePurchase_(body){return v2Lock_(function(ss){
 })}
 
 
+
+function v2SaveInvoicePurchase_(body){
+  let writing=false;
+  try{return v2Lock_(function(ss){
+    const id=String(body.purchaseId||''),req=v2ValidRequest_(body.requestId);
+    const hash=v2Hash_(JSON.stringify([id,body.revision,body.supplier,body.invoice,body.invoiceDate,body.terms,body.dueDate,body.notes,body.lines]));
+    const sheet=v2Sheet_(ss,'Purchasing'),journal=v2Sheet_(ss,'Purchase Save Requests');
+    const rows=v2Rows_(sheet,20),events=v2Rows_(journal,5);
+    function record(row){writing=true;journal.appendRow([row[16],row[0],row[18],new Date(),row[17],JSON.stringify(row)])}
+    const committed=rows.find(r=>r[16]===req),event=events.find(r=>r[0]===req);
+    if(committed||event){
+      if(hash!==(committed?committed[18]:event[2]))throw Error('Request ID already used for different details');
+      if(!event)record(committed);
+      return {ok:true,duplicate:true,purchaseId:committed?committed[0]:event[1]};
+    }
+    const state=v2OwnerData_(ss),old=state.purchases.find(p=>p.id===id);
+    if(id&&(!old||Number(body.revision)!==old.revision))throw Error('Invoice changed. Reopen the current revision.');
+    const supplier=v2SafeText_(body.supplier,120),invoice=v2SafeText_(body.invoice,120);
+    if(!supplier||!invoice)throw Error('Enter the supplier and invoice number');
+    const sameKey=p=>v2Ref_(p.supplier)===v2Ref_(supplier)&&v2Ref_(p.invoice)===v2Ref_(invoice);
+    if(state.purchases.some(p=>p.id!==id&&sameKey(p))&&!(old&&!old.lines&&sameKey(old)))throw Error('Invoice already exists. Edit the existing purchase.');
+    if(!Array.isArray(body.lines)||!body.lines.length)throw Error('Add at least one item');
+    const prior=old?(old.lines||[{...old,lineId:old.id}]):[];
+    const catalog=new Map(state.items.concat(state.historicalItems).map(i=>[v2Code_(i.code),i]));
+    const free=new Map(state.receipts.map(r=>[r.id,r.availableQty]));
+    prior.forEach(l=>l.allocations.forEach(a=>free.set(a.receiptId,(free.get(a.receiptId)||0)+a.qty)));
+    const seen=new Set();
+    const lines=body.lines.map(input=>{
+      const lineId=v2ValidRequest_(input.lineId),item=catalog.get(v2Code_(input.itemCode));
+      if(seen.has(lineId))throw Error('Duplicate line ID');seen.add(lineId);
+      const original=prior.find(l=>l.lineId===lineId);
+      if(!item||(!(item.active&&['RAW_MATERIAL','PACKAGING'].includes(item.category))&&original?.itemCode!==item.code))throw Error('Select an active purchasing item');
+      const supplierQty=v2PurchaseNumber_(input.supplierQty,'purchasing quantity',false),stockQty=v2PurchaseNumber_(input.stockQty,'operational quantity',false);
+      const supplierUnit=v2SafeText_(input.supplierUnit,40);
+      if(!supplierUnit)throw Error('Enter purchasing unit');
+      const noCost=String(input.unitCost??'').trim()==='';
+      if(noCost&&(!original||original.unitCost!==''))throw Error('Enter cost per purchasing unit');
+      const unitCost=noCost?'':v2PurchaseNumber_(input.unitCost,'unit cost',true);
+      // Keep a historical explicit amount or unknown cost when its pricing inputs are unchanged.
+      const subtotal=original&&original.itemCode===item.code&&original.unitCost===unitCost&&original.supplierQty===supplierQty&&original.supplierUnit===supplierUnit?
+        (original.subtotal??original.invoiceAmount):(noCost?'':Math.round(unitCost*supplierQty));
+      const manualOverride=input.manualOverride===true,receiptIds=manualOverride?(input.receiptIds||[]).map(String):[];
+      if(new Set(receiptIds).size!==receiptIds.length)throw Error('Duplicate receipt selection');
+      return {lineId,itemCode:item.code,supplierQty,supplierUnit,stockQty,stockUnit:item.unit,unitCost,subtotal,manualOverride,receiptIds,allocations:[]};
+    });
+    // Reserve explicitly selected receipts first, sharing each remaining quantity once.
+    for(const l of lines.slice().sort((a,b)=>Number(b.manualOverride)-Number(a.manualOverride))){
+      const candidates=state.receipts.filter(r=>r.itemCode===l.itemCode&&(l.manualOverride?l.receiptIds.includes(r.id):v2Ref_(r.supplierDoc)===v2Ref_(invoice)));
+      if(l.manualOverride&&candidates.length!==l.receiptIds.length)throw Error('Receipt does not match the selected item');
+      let remaining=l.stockQty;
+      for(const r of candidates){const qty=Math.min(remaining,free.get(r.id));if(qty>0){l.allocations.push({receiptId:r.id,qty});remaining-=qty;free.set(r.id,free.get(r.id)-qty)}}
+      l.matchedQty=l.stockQty-remaining;l.status=remaining===0?'MATCHED':l.matchedQty?'PARTIALLY MATCHED':'PENDING MATCHING';
+    }
+    const total=lines.some(l=>l.subtotal==='')?'':lines.reduce((n,l)=>n+l.subtotal,0);
+    if(total!==''&&!Number.isSafeInteger(total))throw Error('Invoice amount exceeds supported range');
+    v2SupplierValidatePurchaseEdit_(ss,old,supplier,invoice,total);
+    const terms=v2SafeText_(body.terms,200),dueDate=body.dueDate?v2Date_(body.dueDate):'';
+    const mode='MULTI:'+JSON.stringify({lines,terms,dueDate});
+    if(mode.length>20000)throw Error('Invoice exceeds the supported detail size');
+    const status=lines.every(l=>l.status==='MATCHED')?'MATCHED':lines.some(l=>l.matchedQty)?'PARTIALLY MATCHED':'PENDING MATCHING';
+    const purchaseId=id||v2Id_('PUR'),revision=(old?.revision||0)+1;
+    const row=[purchaseId,supplier,invoice,v2Date_(body.invoiceDate),'','','','','','',total,'',old?.paymentStatus||'UNPAID',v2SafeText_(body.notes,300),status,new Date(),req,revision,hash,mode];
+    const index=id?rows.findIndex(r=>r[0]===id):-1;
+    writing=true;
+    if(index>=0){
+      const previous=rows[index];
+      if(String(previous[19]).startsWith('MULTI:')&&!events.some(r=>r[0]===previous[16]))record(previous);
+      if(!String(previous[19]).startsWith('MULTI:')&&!events.some(r=>r[0]==='legacy/'+id))journal.appendRow(['legacy/'+id,id,'',new Date(),previous[17],JSON.stringify(previous)]);
+      sheet.getRange(index+2,1,1,row.length).setValues([row]);
+    }else sheet.appendRow(row);
+    record(row);return {ok:true,purchaseId};
+  })}catch(error){return {ok:false,validation:!writing,message:String(error.message||error)}}
+}
