@@ -65,7 +65,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
   };
   const Session={getActiveUser:()=>({getEmail:()=> 'padovaindonesia@gmail.com'})};
   const LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
-  const PropertiesService={getScriptProperties:()=>({getProperty(){return ''},setProperty(){}})};
+  const deviceProps=new Map();const PropertiesService={getScriptProperties:()=>({getProperty:k=>deviceProps.get(k),setProperty:(k,v)=>deviceProps.set(k,v),deleteProperty:k=>deviceProps.delete(k)})};
   const ScriptApp={getService:()=>({getUrl:()=> 'https://script.google.com/macros/s/SHADOW_TEST_DEPLOYMENT/exec'})};
   const HtmlService={createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),
     createTemplateFromFile:name=>({name,evaluate(){return {name,setTitle(){return this}}}}),
@@ -604,6 +604,22 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       must(v2Reservations_(ss,v2AllDispatchStats_(ss)).total.get('HIST-PILLOW')===2,'new confirmed order reserves normally');
       const rq={action:'dispatchBatchConfirm',requestId:'hist-future',soNo:'HISTORY-NEW',sjNo:'SJ-HIST-NEW',staffId:'OWNER',items:[{itemCode:'HIST-PILLOW',soLineId:fresh.orders.find(x=>x.id===fresh.soId).items[0].id,qty:2}]};
       must(v2OwnerApi(rq).ok&&v2OwnerApi(rq).ok&&v2Stock_(ss,v2FindItem_(ss,'HIST-PILLOW'))===18,'future dispatch deducts exactly once');
+    }
+
+    {
+      const credential='ab'.repeat(32),fingerprint=v2Hash_(credential).slice(0,32);
+      const lookup={action:'itemLookup',deviceToken:credential,itemCode:'TEST-DACRON'};
+      must(!v2StaffApi(lookup).ok,'unregistered browser denied');
+      const ownerIdentity=Session.getActiveUser;Session.getActiveUser=()=>({getEmail:()=>''});
+      let denied=false;try{v2ManageStaffDevice({action:'activate',fingerprint})}catch(e){denied=true}
+      must(denied,'only owner may activate a tablet');Session.getActiveUser=ownerIdentity;
+      must(v2ManageStaffDevice({action:'activate',fingerprint}).active,'first activation');
+      must(v2StaffApi(lookup).ok&&!v2StaffApi({...lookup,deviceToken:fingerprint}).ok,'credential required even with public pairing ID');
+      const receipt={...lookup,action:'stockIn',staffId:'TEST',requestId:'paired-in',qty:3,supplierDoc:'PAIRED-GR'};
+      const entered=v2StaffApi(receipt);must(entered.ok&&v2StaffApi(receipt).duplicate,'lost reply retry does not duplicate receipt');
+      must(v2StaffApi({...receipt,action:'stockOut',requestId:'paired-out',supplierDoc:'',qty:1}).ok,'paired tablet material usage');
+      v2ManageStaffDevice({action:'revoke'});
+      must(!v2StaffApi(lookup).ok&&!v2StaffApi(receipt).ok,'revoked tablet cannot look up or submit');
     }
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
