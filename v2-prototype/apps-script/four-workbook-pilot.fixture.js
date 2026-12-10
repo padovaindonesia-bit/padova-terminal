@@ -584,6 +584,27 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       const outstanding=v2OwnerApi({action:'dispatchLookup',soNo:customSecond.soNo}).items.find(l=>l.soLineId===d.soLineId);
       must(outstanding.remaining===d.net&&outstanding.reserved===d.net+1&&outstanding.dispatchable===0,'reserve restored stock across competing confirmed orders');
     }
+
+    {
+      inventory.appendRow(['HIST-PILLOW','Historical Pillow','Finished Goods','pc',20,'YES']);
+      const histSO=(no,qty)=>v2OwnerApi({action:'saveSO',requestId:no,soNo:no,customer:'TEST HISTORY',status:'Confirmed',orderDate:'2026-12-01',items:[{itemCode:'HIST-PILLOW',qty,price:125}]});
+      const h=histSO('HISTORY-ONE',6),o=h.orders.find(o=>o.id===h.soId),l=o.items[0];
+      const portion=qty=>[{soId:o.id,no:o.no,revision:o.revision,lines:[{id:l.id,code:l.itemCode,qty}]}];
+      const protectedRows=()=>JSON.stringify(Object.keys(V2_SPLIT_SHEET_GROUPS).filter(n=>n!=='SO Changes').map(n=>v2Rows_(v2Sheet_(ss,n),30)));
+      const before=protectedRows();
+      const record=(key,qty)=>v2RecordHistoricalDelivery_(ss,key,portion(qty),'Pre-go-live delivery');
+      must(record('first',2).recorded===1&&record('first',2).recorded===0,'partial reconciliation and idempotency');
+      must(v2DispatchChoices_(ss).orders.find(r=>r.no===o.no).remainingQty===4,'partial reconciliation retains remainder');
+      let rejected=false;try{record('too-many',5)}catch(e){rejected=true}must(rejected,'reject historical overfulfillment');
+      must(record('second',4).recorded===1&&!v2DispatchChoices_(ss).orders.some(r=>r.no===o.no),'completed historical SO absent from dispatch');
+      must(protectedRows()===before,'all stock and financial registers identical');
+      must(!v2Reservations_(ss,v2AllDispatchStats_(ss)).total.get('HIST-PILLOW'),'historical reservation released');
+      must(!v2InvoiceSnapshot_(ss).orders.find(r=>r.soId===o.id).full,'historical completion does not queue an automatic invoice');
+      const fresh=histSO('HISTORY-NEW',2);
+      must(v2Reservations_(ss,v2AllDispatchStats_(ss)).total.get('HIST-PILLOW')===2,'new confirmed order reserves normally');
+      const rq={action:'dispatchBatchConfirm',requestId:'hist-future',soNo:'HISTORY-NEW',sjNo:'SJ-HIST-NEW',staffId:'OWNER',items:[{itemCode:'HIST-PILLOW',soLineId:fresh.orders.find(x=>x.id===fresh.soId).items[0].id,qty:2}]};
+      must(v2OwnerApi(rq).ok&&v2OwnerApi(rq).ok&&v2Stock_(ss,v2FindItem_(ss,'HIST-PILLOW'))===18,'future dispatch deducts exactly once');
+    }
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
