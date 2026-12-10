@@ -34,7 +34,7 @@ function v2InvoiceOrder_(ss,soNoOrId){
 }
 function v2InvoiceDelivery_(so){
   const lines=so.items||[];
-  const full=so.status==='CONFIRMED'&&lines.length>0&&lines.every(l=>Number(l.remaining)===0&&Number(l.shipped)===Number(l.qty));
+  const full=so.status==='CONFIRMED'&&lines.some(l=>Number(l.shipped)>Number(l.historicalQty||0))&&lines.every(l=>Number(l.remaining)===0&&Number(l.shipped)===Number(l.qty));
   return {full,remaining:lines.reduce((n,l)=>n+Math.max(0,Number(l.remaining)||0),0),shipped:lines.reduce((n,l)=>n+(Number(l.shipped)||0),0),ordered:lines.reduce((n,l)=>n+(Number(l.qty)||0),0)};
 }
 function v2InvoicePaymentHistory_(ss,soId,issueDate){
