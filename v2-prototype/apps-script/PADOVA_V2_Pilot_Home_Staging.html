@@ -67,6 +67,21 @@
       Fictional pilot data only. Newly imported items currently have zero opening stock for testing, not PADOVA's actual stock.
       Do not treat this pilot's stock balances or financial records as official. Staff forms and the browser retry workflow still need hands-on testing.
     </div>
+    <section><h2>Staff tablet activation</h2>
+    <label>Tablet ID <input id="tabletId" autocomplete="off" placeholder="ID shown on the staff tablet"></label>
+    <button id="approveTablet">Activate or replace tablet</button>
+    <button id="revokeTablet">Revoke tablet</button><p id="tabletState" role="status"></p></section>
+    <script>(()=>{const el=id=>document.getElementById(id);
+      function manage(action){
+        el('approveTablet').disabled=el('revokeTablet').disabled=true;
+        const done=message=>{el('tabletState').textContent=message;el('approveTablet').disabled=el('revokeTablet').disabled=false};
+        google.script.run.withSuccessHandler(r=>done(r.active?'One staff tablet is active.':'No staff tablet is active.'))
+          .withFailureHandler(e=>done(e.message)).v2ManageStaffDevice({action,fingerprint:el('tabletId').value});
+      }
+      el('approveTablet').onclick=()=>{if(confirm('Authorize this tablet and replace any previously active tablet?'))manage('activate')};
+      el('revokeTablet').onclick=()=>{if(confirm('Revoke the active staff tablet?'))manage('revoke')};
+      manage('status');
+    })();</script>
     <footer>PADOVA Bedding Essentials · Pilot navigation only · No live Terminal changes</footer>
   </main>
 </body>
