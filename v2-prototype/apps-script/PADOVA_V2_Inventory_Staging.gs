@@ -86,11 +86,23 @@ function v2InitializeStaging_() {
  * Owner-only provisioning. Run from script editor, then privately enter the
  * resulting token on the test device. Never place the token in GitHub or URLs.
  */
-function v2ProvisionStagingDevice_() {
-  const token=Utilities.getUuid()+'-'+Utilities.getUuid();
-  PropertiesService.getScriptProperties().setProperty('PADOVA_V2_STAGING_DEVICE_SHA256',v2Hash_(token));
-  Logger.log('ONE-TIME STAGING DEVICE TOKEN (keep private): '+token);
-  return 'Token generated. Copy it privately from the execution log.';
+function v2ProvisionStagingDevice_(){
+  throw Error('Use Staff tablet activation on the Shadow owner dashboard');
+}
+function v2ManageStaffDevice(body){
+  v2AuthorizeOwner_();
+  const properties=PropertiesService.getScriptProperties(),key='SHADOW_STAFF_BROWSER_V1';
+  if(body?.action==='status')return {active:Boolean(properties.getProperty(key))};
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    if(body?.action==='revoke')properties.deleteProperty(key);
+    else if(body?.action==='activate'){
+      const fingerprint=String(body.fingerprint||'').replace(/[ -]/g,'').toLowerCase();
+      if(!/^[a-f0-9]{32}$/.test(fingerprint))throw Error('Enter the 32-character tablet ID');
+      properties.setProperty(key,fingerprint);
+    }else throw Error('Unknown tablet action');
+    return {active:Boolean(properties.getProperty(key))};
+  }finally{lock.releaseLock()}
 }
 
 function v2ShadowTemplate_(file){
@@ -177,6 +189,7 @@ function v2StaffApi(body){
   try{
     if(!body||typeof body!=='object')throw Error('Invalid request');
     v2AuthorizeStaff_(body.deviceToken);
+    if(body.action==='deviceStatus')return {ok:true};
     if(body.action==='stockChoices'){
       if(!['RAW_MATERIAL','FINISHED_GOODS'].includes(body.itemType))throw Error('Choose a stock activity');
       const items=v2Rows_(v2Sheet_(v2Open_(),'Item Master'),7).filter(r=>r[0]&&v2Ref_(r[5])==='YES')
@@ -207,8 +220,9 @@ function v2StaffApi(body){
 function v2Json_(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON)}
 function v2Hash_(s){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(s)).map(function(b){return ('0'+(b&255).toString(16)).slice(-2)}).join('')}
 function v2AuthorizeStaff_(token){
-  const expected=PropertiesService.getScriptProperties().getProperty('PADOVA_V2_STAGING_DEVICE_SHA256');
-  if(!expected||!token||v2Hash_(token)!==expected)throw Error('Device not authorized');
+  const expected=PropertiesService.getScriptProperties().getProperty('SHADOW_STAFF_BROWSER_V1');
+  if(!expected||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token)||
+     v2Hash_(token).slice(0,32)!==expected)throw Error('Device not authorized');
 }
 // Staff-entered references are text, never spreadsheet formulas. Keep the
 // visible supplier reference as entered; strip only the safe apostrophe when
