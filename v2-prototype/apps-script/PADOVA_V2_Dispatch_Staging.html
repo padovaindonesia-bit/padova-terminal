@@ -38,11 +38,8 @@
 <header><div class="inner"><span class="chip">TEST ONLY — BUKAN LIVE</span><h1>PADOVA V2 · Pengiriman</h1><p>Surat Jalan manual · stok berkurang saat barang keluar fisik</p></div></header>
 <main>
   <section class="card" id="authCard">
-    <h2>Perangkat uji</h2>
-    <p class="muted">Kunci pengujian disimpan hanya selama halaman ini terbuka. Ini bukan prosedur untuk Terminal live.</p>
-    <label for="deviceToken">Token uji</label>
-    <div class="row"><input id="deviceToken" type="password" autocomplete="off" placeholder="Masukkan token uji"><button id="activate" type="button">Aktifkan</button></div>
-    <p class="hint" id="deviceState">Belum aktif</p>
+    <h2>Tablet staf</h2><p id="deviceState">Memeriksa tablet…</p>
+    <a target="_top" href="<?= shadowBaseUrl ?>?ui=staff">Aktivasi di Terminal Stok</a>
   </section>
   <section class="card">
     <h2>Konfirmasi barang keluar</h2>
@@ -123,7 +120,7 @@
     const method=OWNER_MODE?'v2OwnerApi':'v2StaffApi',payload=OWNER_MODE?body:{...body,deviceToken};
     google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[method](payload);
   })}
-  function requireDevice(){if(!enabled())throw Error('Aktifkan token uji terlebih dahulu.')}
+  function requireDevice(){if(!enabled())throw Error('Tablet belum diaktifkan.')}
   function forgetSO(){
     so=null;
     $('soSummary').hidden=true;$('dispatchSummary').hidden=true;
@@ -158,7 +155,7 @@
     }catch(e){
       soChoices=[];choicesLoaded=false;forgetSO();renderSOChoices();
       if(!OWNER_MODE&&/Device not authorized/i.test(String(e.message||e))){
-        deviceToken='';$('deviceState').textContent='Token tidak valid. Masukkan kembali.';
+        deviceToken='';$('deviceState').textContent='Tablet tidak aktif. Hubungi pemilik.';
       }
       message('status','Daftar SO gagal dimuat: '+(e.message||String(e)),true);
     }finally{busy=false;renderLock()}
@@ -318,13 +315,11 @@
       sessionStorage.setItem(CORRECTION_KEY,JSON.stringify(correctionPending));showCorrectionPending();sendCorrectionPending();
     }catch(e){message('correctionStatus',e.message||String(e),true)}
   }
-  $('activate').onclick=()=>{
-    deviceToken=$('deviceToken').value.trim();$('deviceToken').value='';
-    forgetSO();soChoices=[];choicesLoaded=false;renderSOChoices();
-    $('deviceState').textContent=deviceToken?'Memeriksa token...':'Belum aktif';
-    if(deviceToken)refreshSOChoices();else message('status','Masukkan token uji.',true);
-    renderLock();
-  };
+  if(!OWNER_MODE){
+    try{deviceToken=localStorage.getItem('padova-shadow-staff-device-v1')||''}catch{}
+    $('deviceState').textContent=deviceToken?'Memeriksa tablet…':'Aktifkan tablet melalui Terminal Stok.';
+    if(deviceToken)refreshSOChoices().then(()=>{if(deviceToken)$('deviceState').textContent='Tablet aktif.'});
+  }
   $('refreshSO').onclick=()=>refreshSOChoices().catch(e=>message('status',e.message||String(e),true));
   $('soFilter').addEventListener('input',()=>{forgetSO();renderSOChoices()});
   $('soNo').addEventListener('change',findSO);
