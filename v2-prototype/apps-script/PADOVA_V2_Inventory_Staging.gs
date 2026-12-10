@@ -485,7 +485,7 @@ function v2LineShipped_(all,soId,lineId,code,activeLines){
     !d.soLineId&&v2Code_(d.itemCode)===v2Code_(code));
   if(peers.length>1&&legacy.some(d=>d.net!==0))
     throw Error('Legacy dispatch for duplicate item code cannot identify size; owner must reconcile SO lines');
-  return own.concat(peers.length===1?legacy:[]).reduce((n,d)=>n+Number(d.net||0),0);
+  return own.concat(peers.length===1?legacy:[]).reduce((n,d)=>n+Number(d.net||0),all.historical?.get(soId+'|'+lineId)||0);
 }
 function v2SONumberSuggestion_(ss,orderRows){
   const used=new Set((orderRows||v2Rows_(v2Sheet_(ss,'Sales Orders'),13)).map(r=>v2Ref_(r[1])));
@@ -502,7 +502,7 @@ function v2SORecord_(ss,row,all,masterRows,soRows){
   const lines=active.map(r=>{
     const item=v2FindItem_(ss,r[2],masterRows,true),qty=Number(r[3]),price=Number(r[6])||0,adjustment=Number(r[7])||0;
     const shipped=v2LineShipped_(all,id,String(r[0]),item.itemCode,active);
-    return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),adjustmentReason:String(r[10]||''),shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
+    return {id:String(r[0]),itemCode:item.itemCode,itemName:item.itemName,unit:item.unit,qty,price,adjustment,notes:String(r[5]||''),adjustmentReason:String(r[10]||''),historicalQty:all.historical?.get(id+'|'+r[0])||0,shipped,remaining:qty-shipped,lineTotal:qty*price+adjustment};
   });
   const shipping=Number(row[6])||0,other=Number(row[7])||0;
   return {id,no:String(row[1]),status:v2Ref_(row[2]),customer:String(row[3]||''),date:row[4] instanceof Date?Utilities.formatDate(row[4],'Asia/Jakarta','yyyy-MM-dd'):String(row[4]||''),notes:String(row[5]||''),shipping,other,paymentTerms:String(row[8]||''),revision:Number(row[9])||0,items:lines,grandTotal:lines.reduce((n,l)=>n+l.lineTotal,0)+shipping+other};
@@ -692,7 +692,15 @@ function v2AllDispatchStats_(ss){
     const match=String(r[12]||'').match(/(?:^|\|)SO_LINE:(SOL-[A-Za-z0-9-]+)$/);
     return {id:String(r[0]),requestId:String(r[1]),date:r[2],soId:String(r[3]),soNo:String(r[4]),sjNo:String(r[5]),itemCode:String(r[6]),soLineId:match?match[1]:'',qty:Number(r[7])||0,unit:String(r[8]),staff:String(r[9]),evidenceUrl:String(r[11]||''),posted,net};
   });
-  return {dispatches,moves};
+  const historical=new Map();
+  for(const r of v2Rows_(v2Sheet_(ss,'SO Changes'),10)){
+    if(r[6]!=='HISTORICAL_DELIVERY')continue;
+    for(const l of JSON.parse(r[8]).lines){
+      const key=r[3]+'|'+l.id;
+      historical.set(key,(historical.get(key)||0)+l.qty);
+    }
+  }
+  return {dispatches,moves,historical};
 }
 function v2Reservations_(ss,all){
   const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),6).filter(r=>v2Ref_(r[2])==='CONFIRMED'),lines=v2SOLineRows_(ss);
@@ -1205,4 +1213,53 @@ function v2SaveInvoicePurchase_(body){
     }else sheet.appendRow(row);
     record(row);return {ok:true,purchaseId};
   })}catch(error){return {ok:false,validation:!writing,message:String(error.message||error)}}
+}
+
+function v2RecordHistoricalDelivery_(ss,batch,plan,reason){
+  v2AuthorizeOwner_();
+  const owner=Session.getActiveUser().getEmail(), journal=v2Sheet_(ss,'SO Changes');
+  const events=v2Rows_(journal,10),orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),13);
+  const lines=v2SOLineRows_(ss),all=v2AllDispatchStats_(ss),rows=[],seen=new Set();
+  const at=new Date();
+  plan.forEach(order=>{
+    const {soId,no,revision}=order,req='historical/'+batch+'/'+soId;
+    if(seen.has(soId)||!order.lines.length)throw Error('Invalid historical order list');
+    seen.add(soId);
+    const after=JSON.stringify({batch,reason,lines:order.lines});
+    const past=events.find(r=>r[1]===req);
+    if(past){
+      if(past[6]!=='HISTORICAL_DELIVERY'||past[8]!==after||past[4]!==no)throw Error('Reconciliation ID conflict');
+      return;
+    }
+    const header=orders.find(r=>r[0]===soId&&r[1]===no);
+    if(!header||v2Ref_(header[2])!=='CONFIRMED'||Number(header[9])!==revision)throw Error('SO changed: '+no);
+    if(all.dispatches.some(d=>d.soId===soId&&!d.posted))throw Error('Unfinished dispatch: '+no);
+    const active=lines.filter(l=>l[1]===soId&&v2Ref_(l[8])!=='REMOVED');
+    const ids=new Set();
+    order.lines.forEach(({id,code,qty})=>{
+      const l=active.find(r=>r[0]===id&&r[2]===code);
+      if(!l||ids.has(id)||!Number.isSafeInteger(qty)||qty<=0||
+         qty>Number(l[3])-v2LineShipped_(all,soId,id,code,active))throw Error('Invalid historical quantity: '+no);
+      ids.add(id);
+    });
+    rows.push([v2Id_('HIST'),req,at,soId,no,revision,'HISTORICAL_DELIVERY','',after,owner]);
+  });
+  if(rows.length)journal.getRange(journal.getLastRow()+1,1,rows.length,10).setValues(rows);
+  return {orders:plan.length,recorded:rows.length,lines:plan.reduce((n,o)=>n+o.lines.length,0)};
+}
+
+// One-time Shadow cutover. Pin the reviewed order IDs, revisions and active line quantities.
+function reconcileShadowPreDispatchDeliveries(){
+  v2AuthorizeOwner_();
+  const result=v2Lock_(ss=>{
+    const orders=v2Rows_(v2Sheet_(ss,'Sales Orders'),13),lines=v2SOLineRows_(ss);
+    const plan=Array.from({length:16},(_,i)=>{
+      const no='SO-V2-'+String(i+1).padStart(3,'0'),matches=orders.filter(o=>o[1]===no);
+      if(matches.length!==1)throw Error('Expected exactly one '+no);
+      const o=matches[0];return {soId:o[0],no,revision:o[9],lines:lines.filter(l=>l[1]===o[0]&&v2Ref_(l[8])!=='REMOVED').map(l=>({id:l[0],code:l[2],qty:l[3]}))};
+    });
+    if(v2Hash_(JSON.stringify(plan))!=='03813146d562f86e2cf3417c4fa699bed706647d18aa2632a4b9378f8c3916bd')throw Error('Cutover snapshot changed; review before proceeding');
+    return v2RecordHistoricalDelivery_(ss,'shadow-cutover-20261210',plan,'Delivered before Shadow Dispatch go-live; physical stock already counted after shipment.');
+  });
+  console.log(JSON.stringify(result));return result;
 }
