@@ -48,11 +48,11 @@
 <header><div class="inner"><span class="chip">TEST ONLY — BUKAN LIVE</span><h1>PADOVA V2 · Stock</h1><p>Staging Terminal · barang masuk dan keluar</p></div></header>
 <main>
   <section class="card">
-    <h2>Perangkat uji</h2>
-    <p class="subtle">Token hanya disimpan di memori halaman ini. Minta token perangkat uji dari pemilik; jangan kirim melalui chat publik.</p>
-    <label for="deviceToken">Token perangkat uji</label>
-    <div class="row"><input id="deviceToken" type="password" autocomplete="off" placeholder="Masukkan token uji"><button id="applyToken" class="ghost" type="button">Aktifkan</button></div>
-    <p class="subtle" id="deviceState">Belum aktif</p>
+    <h2>Tablet staf</h2>
+    <p id="deviceState">Memeriksa tablet…</p>
+    <div id="activation" hidden><label for="tabletId">ID tablet untuk pemilik</label>
+    <input id="tabletId" readonly><p>Tunjukkan ID ini kepada pemilik untuk aktivasi pertama, lalu periksa kembali.</p>
+    <button id="checkTablet" type="button">Periksa aktivasi</button></div>
   </section>
   <section class="card">
     <h2>Catat pergerakan stok</h2>
@@ -90,7 +90,7 @@
     renderDisabled();
   }
   function renderDisabled() {
-    const locked=busy||Boolean(pending);
+    const locked=busy||Boolean(pending)||!deviceToken;
     $('lookup').disabled=locked; $('stockIn').disabled=locked; $('stockOut').disabled=locked;
     $('retry').disabled=busy||!deviceToken; $('discard').disabled=busy;
     for(const id of ['staffId','itemCode','qty','supplierDoc','activity','stockChoice'])$(id).disabled=locked;
@@ -111,10 +111,13 @@
   function runServer(payload) {
     return new Promise((resolve,reject) => {
       if(!window.google?.script?.run){ reject(Error('Buka halaman ini melalui Apps Script test deployment.')); return; }
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2StaffApi(payload);
+      google.script.run.withSuccessHandler(result=>{
+        if(result?.message==='Device not authorized'&&payload.action!=='deviceStatus'){deviceToken='';$('activation').hidden=false;$('deviceState').textContent='Tablet tidak aktif.';renderDisabled()}
+        resolve(result);
+      }).withFailureHandler(reject).v2StaffApi(payload);
     });
   }
-  function ensureDevice(){ if(!deviceToken)throw Error('Aktifkan token perangkat uji terlebih dahulu.'); }
+  function ensureDevice(){ if(!deviceToken)throw Error('Tablet belum diaktifkan.'); }
   async function lookup() {
     try {
       ensureDevice(); if(pending)throw Error('Selesaikan transaksi tertunda terlebih dahulu.');
@@ -164,7 +167,23 @@
       sessionStorage.setItem(PENDING_KEY,JSON.stringify(pending));renderPending();sendPending();
     } catch(err) { status(err.message||String(err),'error'); }
   }
-  $('applyToken').onclick=()=>{ deviceToken=$('deviceToken').value.trim();$('deviceToken').value='';$('deviceState').textContent=deviceToken?'Token tersedia untuk sesi ini.':'Belum aktif';status(deviceToken?'Perangkat uji siap.':'Token tidak boleh kosong.',deviceToken?'ok':'error');renderDisabled();};
+  async function recognizeTablet(){
+    deviceToken='';renderDisabled();
+    try{
+      const key='padova-shadow-staff-device-v1';
+      let secret=localStorage.getItem(key);
+      const hex=bytes=>Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('');
+      if(!secret){secret=hex(crypto.getRandomValues(new Uint8Array(32)));localStorage.setItem(key,secret)}
+      const id=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret)))).slice(0,32);
+      $('tabletId').value=id.match(/.{4}/g).join('-');
+      const result=await runServer({action:'deviceStatus',deviceToken:secret});
+      if(result?.ok){deviceToken=secret;$('activation').hidden=true;$('deviceState').textContent='Tablet aktif.'}
+      else{$('activation').hidden=false;$('deviceState').textContent='Menunggu aktivasi oleh pemilik.'}
+    }catch(e){$('deviceState').textContent='Gagal memeriksa tablet. Gunakan browser biasa dengan penyimpanan situs aktif.'}
+    renderDisabled();
+  }
+  $('checkTablet').onclick=recognizeTablet;
+  recognizeTablet();
   $('activity').onchange=async()=>{
     currentItem=null;$('itemCard').style.display='none';$('itemCode').value='';
     const select=$('stockChoice');select.hidden=true;select.replaceChildren(new Option('Pilih barang',''));
@@ -188,7 +207,7 @@
   $('stockIn').onclick=()=>submit('stockIn');$('stockOut').onclick=()=>submit('stockOut');
   $('retry').onclick=sendPending;
   $('discard').onclick=()=>{if(!pending)return;if(!confirm('Batalkan permintaan yang tertunda? Pastikan dulu apakah pergerakan sudah tercatat di sandbox.'))return;pending=null;sessionStorage.removeItem(PENDING_KEY);resetEntry();renderPending();status('Permintaan tertunda dibatalkan. Periksa histori stok bila hasil sebelumnya tidak pasti.','warn');};
-  if(pending)status('Ada transaksi tertunda dari sesi ini. Aktifkan token dan pilih COBA LAGI.','warn');
+  if(pending)status('Ada transaksi tertunda dari sesi ini. Pilih COBA LAGI setelah tablet aktif.','warn');
   renderItemActions();
   renderPending();
 })();
