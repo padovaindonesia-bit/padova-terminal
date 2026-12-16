@@ -45,10 +45,14 @@ function v2PilotAuditSnapshot_(ss) {
     if(status==='VOID')expectCash(r[16],'SUPPLIER_PAYMENT_VOID',id,'IN',r[5],r[6],'Purchasing',no);
     else if(status!=='ACTIVE')add('ERROR','Purchasing','SUPPLIER_PAYMENT_STATUS',no,'Supplier payment has an unrecognized status');
   });
+  const originalSources=new Map();
+  for(const event of v2Rows_(v2Sheet_(ss,'Expense Events'),9)){
+    if(event[4]==='RECORD')originalSources.set(event[3],v2FinanceSource_(JSON.parse(event[6]).plan));
+  }
   v2FinanceExpenseRows_(ss).filter(r=>String(r[0])).forEach(r=>{
     counts.expenses++;
     const id=String(r[0]),no=String(r[1]),req=String(r[2]),status=v2Ref_(r[10]);
-    expectCash(req,'OPERATING_EXPENSE',id,'OUT',r[6],r[7],'Finance',no);
+    expectCash(req,originalSources.get(id)||'OPERATING_EXPENSE',id,'OUT',r[6],r[7],'Finance',no);
     if(status==='VOID')expectCash(r[16],'EXPENSE_VOID',id,'IN',r[6],r[7],'Finance',no);
     else if(status!=='ACTIVE')add('ERROR','Finance','EXPENSE_STATUS',no,'Expense has an unrecognized status');
   });
