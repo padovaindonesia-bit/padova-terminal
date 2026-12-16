@@ -44,14 +44,55 @@ function v2InitFinanceTabs_(ss){
   ].forEach(r=>sh.appendRow(r));
 }
 function v2FinanceDate_(value){return value instanceof Date?Utilities.formatDate(value,'Asia/Jakarta','yyyy-MM-dd'):String(value||'').slice(0,10)}
+// Exceptions are a closed list. Legacy category codes remain readable for prior postings.
+const V2_OTHER_TRANSACTIONS=[
+  ['PRIVE','Owner Withdrawal / Prive','EQUITY_WITHDRAWAL'],
+  ['CAPITAL','Additional Owner Capital','EQUITY_CONTRIBUTION'],
+  ['BORROW','Loan Received','LIABILITY_INCREASE'],
+  ['REPAY','Loan Principal Repayment','LIABILITY_REDUCTION'],
+  ['BANK_INTEREST','Bank Interest Received','OTHER_INCOME'],
+  ['FIXED_ASSET','Fixed Asset Purchase','ASSET_ACQUISITION'],
+  ['SUPPLIER_REFUND','Supplier Refund','SUPPLIER_REFUND'],
+  ['NON_SALES','Other Non-Sales Income','OTHER_INCOME']
+].map(([code,name,type])=>({code,name,type,exception:true}));
+function v2FinanceIncoming_(type){
+  return ['OTHER_RECEIPT','EQUITY_CONTRIBUTION','LIABILITY_INCREASE','OTHER_INCOME','SUPPLIER_REFUND'].includes(type);
+}
+function v2FinanceLinks_(ss){
+  const links=new Map();
+  function collect(payments,allocations,status,revision,invoice){
+    const refs=new Map();
+    for(const row of allocations){
+      const key=row[1]+'|'+row[revision];
+      if(!refs.has(key))refs.set(key,new Set());
+      refs.get(key).add(String(row[invoice]));
+    }
+    for(const row of payments){
+      const documents=[...(refs.get(row[0]+'|'+row[status+1])||[])];
+      links.set(String(row[0]),{id:String(row[0]),name:[row[1],...documents].join(' · '),supplier:status===10,
+        active:row[status]==='ACTIVE',amount:Number(row[5]),party:String(row[4]),date:v2FinanceDate_(row[3])});
+    }
+  }
+  collect(v2PayRows_(ss),v2PayAllocationRows_(ss),11,5,3);
+  collect(v2SupplierPaymentRows_(ss),v2SupplierAllocRows_(ss),10,6,4);
+  return links;
+}
+function v2FinanceRefunds_(entries,links){
+  for(const e of entries){
+    if(e.status==='VOID'||e.splits[0].type!=='SUPPLIER_REFUND')continue;
+    const payment=links.get(e.splits[0].paymentId);
+    if(payment)payment.amount-=e.amount;
+  }
+  return [...links.values()].filter(p=>p.supplier&&p.active&&p.amount>0);
+}
 function v2FinanceCategories_(ss){
   const seen=new Set();
   return v2Rows_(v2Sheet_(ss,'Expense Categories'),6).filter(r=>v2Ref_(r[2])==='YES').map(r=>{
     const code=v2Ref_(r[0]),type=v2Ref_(r[4])||'OPERATING_EXPENSE';
-    if(!code||seen.has(code)||!['OPERATING_EXPENSE','NON_OPERATING_EXPENSE','OTHER_CASH_OUTFLOW','CAPITAL_EXPENDITURE','OTHER_RECEIPT'].includes(type))
+    if(!code||V2_OTHER_TRANSACTIONS.some(t=>t.code===code)||seen.has(code)||!['OPERATING_EXPENSE','NON_OPERATING_EXPENSE','OTHER_CASH_OUTFLOW','CAPITAL_EXPENDITURE','OTHER_RECEIPT'].includes(type))
       throw Error('Check category code and classification for '+code);
     seen.add(code);
-    const historical=r[5]==='HISTORY_ONLY';
+    const historical=r[5]==='HISTORY_ONLY'||!['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(type);
     return {code,name:String(historical?r[1]:r[5]||r[1]),type,historical,direction:type==='OTHER_RECEIPT'?'IN':'OUT'};
   });
 }
@@ -85,7 +126,7 @@ function v2FinancePlan_(ss,raw,amount){
   return result;
 }
 function v2FinanceDirection_(plan){
-  const receipts=plan.filter(line=>line.type==='OTHER_RECEIPT').length;
+  const receipts=plan.filter(line=>v2FinanceIncoming_(line.type)).length;
   if(receipts&&receipts!==plan.length)throw Error('Use one direction per transaction');
   return receipts?'IN':'OUT';
 }
@@ -133,11 +174,33 @@ function v2FinanceExpense_(body){return v2Lock_(ss=>{
   const req=v2ValidRequest_(body.requestId),date=v2Date_(body.expenseDate),payee=v2SafeText_(body.payee,120),description=v2SafeText_(body.description,200),amount=v2PayAmount_(body.amount,'expense amount'),account=String(body.accountId||''),reference=v2SafeText_(body.reference,120),notes=v2SafeText_(body.notes,200);
   if(!description)throw Error('Transaction description is required');
   if(!v2PayAccounts_(ss).some(a=>a.id===account))throw Error('Choose an active cash or bank account');
-  const plan=v2FinancePlan_(ss,body.splits,amount);
-  const direction=v2FinanceDirection_(plan);
-  if(direction!==(body.direction||'OUT'))throw Error('Choose a category for this direction');
-  const fingerprint=v2Hash_(JSON.stringify({date,payee,description,amount,account,reference,notes,plan}));
   const sh=v2Sheet_(ss,'Expenses'),rows=v2FinanceExpenseRows_(ss),prior=rows.find(r=>String(r[2])===req);
+  const exceptional=V2_OTHER_TRANSACTIONS.find(t=>t.code===body.transactionType);
+  if(body.transactionType&&!exceptional)throw Error('Unknown transaction type');
+  let plan;
+  if(exceptional){
+    if(body.splits?.length)throw Error('Use one exceptional transaction type');
+    const line={category:exceptional.code,amount,type:exceptional.type};
+    if(line.type==='SUPPLIER_REFUND'){
+      line.paymentId=String(body.supplierPaymentId||'');
+      if(!reference||!line.paymentId)return {ok:false,unposted:true,message:'Choose the supplier payment and enter the refund reference.'};
+      if(!prior){
+        const entries=rows.map(r=>({status:r[10],amount:Number(r[6]),reference:r[8],splits:v2FinanceSavedPlan_(r)}));
+        const payment=v2FinanceRefunds_(entries,v2FinanceLinks_(ss)).find(p=>p.id===line.paymentId);
+        if(!payment||payment.amount<amount||date<payment.date)return {ok:false,unposted:true,message:'Check refund date and remaining payment amount.'};
+        if(entries.some(e=>e.status!=='VOID'&&e.splits[0].paymentId===line.paymentId&&v2Ref_(e.reference)===v2Ref_(reference)))
+          return {ok:false,unposted:true,message:'Refund already recorded for this payment and reference.'};
+      }
+    }
+    plan=[line];
+  }else{
+    if(!body.splits?.length)throw Error('Select an expense category');
+    plan=v2FinancePlan_(ss,body.splits,amount);
+    if(!prior&&plan.some(l=>['OTHER_OUT','RECEIPT'].includes(l.category)))throw Error('Choose a specific transaction type');
+  }
+  const direction=v2FinanceDirection_(plan);
+  if(body.direction&&direction!==body.direction)throw Error('Choose a category for this direction');
+  const fingerprint=v2Hash_(JSON.stringify({date,payee,description,amount,account,reference,notes,plan}));
   if(prior&&String(prior[15])!==fingerprint){
     const legacy=plan.map(({category,amount})=>({category,amount}));
     if(v2FinanceSource_(plan)!=='OPERATING_EXPENSE'||String(prior[15])!==v2Hash_(JSON.stringify({date,payee,description,amount,account,reference,notes,plan:legacy})))
@@ -162,6 +225,7 @@ function v2FinanceReclassify_(body){return v2Lock_(ss=>{
   if(!row||v2Ref_(row[10])!=='ACTIVE')throw Error('Active expense not found');
   const events=v2Rows_(v2Sheet_(ss,'Expense Events'),9),already=events.find(r=>String(r[1])===req);
   const priorRevision=Number(row[11])||1,expected=Number(body.expectedRevision),plan=v2FinancePlan_(ss,body.splits,Number(row[6]));
+  if(V2_OTHER_TRANSACTIONS.some(t=>t.type===v2FinanceSavedPlan_(row)[0].type)||plan.some(l=>['OTHER_OUT','RECEIPT'].includes(l.category)))throw Error('Void and replace this transaction to change its type');
   if(v2FinanceDirection_(plan)!==v2FinanceDirection_(v2FinanceSavedPlan_(row)))throw Error('A correction cannot change cash direction');
   if(already){
     const saved=JSON.parse(String(already[6]||'{}'));
@@ -239,7 +303,9 @@ function v2FinanceSnapshot_(ss,period){
   const ledger=v2Rows_(v2Sheet_(ss,'Cash Book'),12).filter(r=>v2Ref_(r[10])==='POSTED').map(r=>({id:String(r[0]),date:v2FinanceDate_(r[2]),accountId:String(r[3]),direction:v2Ref_(r[4]),amount:Number(r[5])||0,sourceType:String(r[6]),sourceId:String(r[7]),counterparty:String(r[8]||''),reference:String(r[9]||''),notes:String(r[11]||'')})).reverse();
   const reversed=new Set(ledger.filter(c=>c.sourceType.includes('_VOID')).map(c=>c.sourceId));
   const manual=new Map(expenses.map(e=>[e.id,e]));
-  const categoryNames=new Map(categories.map(c=>[c.code,c.name]));
+  const links=v2FinanceLinks_(ss);
+  const refundable=v2FinanceRefunds_(expenses,links);
+  const categoryNames=new Map(categories.concat(V2_OTHER_TRANSACTIONS).map(c=>[c.code,c.name]));
   const cash=ledger.filter(c=>!reversed.has(c.sourceId)).reverse().sort((a,b)=>a.date.localeCompare(b.date));
   const running=new Map();
   for(const row of v2Rows_(v2Sheet_(ss,'Payment Accounts'),7)){
@@ -250,7 +316,13 @@ function v2FinanceSnapshot_(ss,period){
     const entry=manual.get(c.sourceId);
     c.category=entry?entry.splits.map(s=>categoryNames.get(s.category)||s.category).join(' + '):
       c.sourceType==='CUSTOMER_PAYMENT'?'Sales Collection':c.sourceType==='SUPPLIER_PAYMENT'?'Supplier Payment':'Account Transfer';
-    c.source=entry?'Manual · '+entry.no:c.sourceType.replace(/_/g,' ');
+    c.isTransfer=c.sourceType.startsWith('TRANSFER_');
+    c.categories=entry?entry.splits.map(s=>categoryNames.get(s.category)||s.category):[c.category];
+    c.source=entry?'Manual':c.isTransfer?'Account Transfer':c.sourceType==='CUSTOMER_PAYMENT'?'Customer Payment':'Supplier Payment';
+    const link=links.get(entry?.splits[0].paymentId||c.sourceId);
+    c.documents=[entry?.no,link?.name,c.isTransfer?c.sourceId:''].filter(Boolean).join(' · ');
+    c.manual=!!entry;
+    c.editable=entry?.status==='ACTIVE'&&entry.splits.every(s=>['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(s.type));
     c.description=entry?entry.description:c.notes||c.counterparty;
     const opening=running.get(c.accountId);
     if(opening&&c.date>=opening.start){
@@ -266,6 +338,7 @@ function v2FinanceSnapshot_(ss,period){
     return {...a,recordedNet:inflow-outflow,periodIn:periodEntries.filter(c=>c.direction==='IN').reduce((n,c)=>n+c.amount,0),periodOut:periodEntries.filter(c=>c.direction==='OUT').reduce((n,c)=>n+c.amount,0)};
   });
   const totals={OPERATING_EXPENSE:0,NON_OPERATING_EXPENSE:0,OTHER_CASH_OUTFLOW:0,CAPITAL_EXPENDITURE:0,OTHER_RECEIPT:0};
+  for(const t of V2_OTHER_TRANSACTIONS)totals[t.type]=0;
   const groups=new Map(), names=new Map(categories.map(c=>[c.code,c.name]));
   for(const entry of expenses){
     if(!posted.has(entry.id)||entry.status!=='ACTIVE'||entry.date.slice(0,7)!==month)continue;
@@ -279,10 +352,15 @@ function v2FinanceSnapshot_(ss,period){
     }
   }
   const transferTotal=transfers.filter(t=>posted.has(t.id)&&t.status==='ACTIVE'&&t.date.slice(0,7)===month).reduce((sum,t)=>sum+t.amount,0);
-  const currentCash=cash.filter(c=>c.date.slice(0,7)===month),monthIn=currentCash.filter(c=>c.direction==='IN').reduce((n,c)=>n+c.amount,0),monthOut=currentCash.filter(c=>c.direction==='OUT').reduce((n,c)=>n+c.amount,0);
-  return {accounts:accountActivity,categories,expenses,transfers,cash:currentCash,period:month,periodIn:monthIn,periodOut:monthOut,netMovement:monthIn-monthOut,operatingExpenses:totals.OPERATING_EXPENSE,
+  const currentCash=cash.filter(c=>c.date.slice(0,7)===month);
+  const external=currentCash.filter(c=>!c.isTransfer);
+  const monthIn=external.filter(c=>c.direction==='IN').reduce((n,c)=>n+c.amount,0);
+  const monthOut=external.filter(c=>c.direction==='OUT').reduce((n,c)=>n+c.amount,0);
+  return {exceptionTypes:V2_OTHER_TRANSACTIONS,refundable,otherIncome:totals.OTHER_INCOME,
+    capitalContributions:totals.EQUITY_CONTRIBUTION,loanReceipts:totals.LIABILITY_INCREASE,refundTotal:totals.SUPPLIER_REFUND,
+    accounts:accountActivity,categories,expenses,transfers,cash:currentCash,period:month,periodIn:monthIn,periodOut:monthOut,netMovement:monthIn-monthOut,operatingExpenses:totals.OPERATING_EXPENSE,
     nonOperatingExpenses:totals.NON_OPERATING_EXPENSE,totalExpenses:totals.OPERATING_EXPENSE+totals.NON_OPERATING_EXPENSE,
-    otherOutflows:totals.OTHER_CASH_OUTFLOW,capitalExpenditure:totals.CAPITAL_EXPENDITURE,otherReceipts:totals.OTHER_RECEIPT,
+    otherOutflows:totals.OTHER_CASH_OUTFLOW+totals.EQUITY_WITHDRAWAL+totals.LIABILITY_REDUCTION,capitalExpenditure:totals.CAPITAL_EXPENDITURE+totals.ASSET_ACQUISITION,otherReceipts:totals.OTHER_RECEIPT,
     customerPayments:currentCash.filter(c=>c.sourceType==='CUSTOMER_PAYMENT').reduce((n,c)=>n+c.amount,0),
     supplierPayments:currentCash.filter(c=>c.sourceType==='SUPPLIER_PAYMENT').reduce((n,c)=>n+c.amount,0),
     transferTotal,byCategory:[...groups.values()],openingBalanceKnown:running.size>0};
