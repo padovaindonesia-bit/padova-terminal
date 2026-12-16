@@ -33,7 +33,7 @@ const results = context.runPadovaFourWorkbookPilot(source);
 assert.equal(results.ok, true);
 assert.equal(results.registeredTabs, 30);
 assert.equal(results.invoiceCount, 6); // Six distinct completed fictional orders in the expanded fixture.
-assert.equal(results.cashEntries, 4);
+assert.equal(results.cashEntries, 14); // Six previous postings, five payments, one reversal and two transfer legs.
 assert.equal(results.finishedStock, 2); // After the additional multi-item partial and batch deliveries.
 assert.equal(results.originalReceivable, 120000);
 assert.equal(results.supplierOutstanding, 400000);
