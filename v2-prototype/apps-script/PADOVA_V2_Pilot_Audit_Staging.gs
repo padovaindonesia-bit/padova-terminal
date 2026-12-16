@@ -49,11 +49,18 @@ function v2PilotAuditSnapshot_(ss) {
   for(const event of v2Rows_(v2Sheet_(ss,'Expense Events'),9)){
     if(event[4]==='RECORD')originalSources.set(event[3],v2FinanceSource_(JSON.parse(event[6]).plan));
   }
+  const supplierPaid=new Map(v2SupplierPaymentRows_(ss).filter(r=>r[10]==='ACTIVE').map(r=>[String(r[0]),Number(r[5])]));
   v2FinanceExpenseRows_(ss).filter(r=>String(r[0])).forEach(r=>{
     counts.expenses++;
     const id=String(r[0]),no=String(r[1]),req=String(r[2]),status=v2Ref_(r[10]);
     const source=originalSources.get(id)||'OPERATING_EXPENSE';
-    const incoming=source==='OTHER_RECEIPT';
+    const incoming=v2FinanceIncoming_(source);
+    if(source==='SUPPLIER_REFUND'&&status!=='VOID'){
+      const payment=v2FinanceSavedPlan_(r)[0].paymentId;
+      const remaining=(supplierPaid.get(payment)||0)-Number(r[6]);
+      if(remaining<0)add('ERROR','Finance','REFUND_LINK',no,'Check linked supplier payment and refund total');
+      supplierPaid.set(payment,remaining);
+    }
     expectCash(req,source,id,incoming?'IN':'OUT',r[6],r[7],'Finance',no);
     if(status==='VOID')expectCash(r[16],incoming?'RECEIPT_VOID':'EXPENSE_VOID',id,incoming?'OUT':'IN',r[6],r[7],'Finance',no);
     else if(status!=='ACTIVE')add('ERROR','Finance','EXPENSE_STATUS',no,'Expense has an unrecognized status');
