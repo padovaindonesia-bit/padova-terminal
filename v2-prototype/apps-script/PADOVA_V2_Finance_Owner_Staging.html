@@ -11,28 +11,29 @@ input:focus,select:focus,textarea:focus{outline:2px solid #d9f0e7;border-color:#
 .section{border-top:1px solid #e0eaec;padding-top:14px;margin-top:15px}.hint{color:#718995;font-size:12px;line-height:1.5;margin:5px 0}.split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(105px,.7fr) auto;align-items:end;gap:8px;padding:9px;background:#f7fafb;border-radius:9px;margin-bottom:7px}.split label{margin-top:0}.split button{margin-bottom:0}.summary{background:#eff8f4;border-radius:10px;padding:12px 14px;margin-top:12px}.sum{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin:7px 0}.sum strong{white-space:nowrap}.sum.big{border-top:1px solid #d4e7df;padding-top:9px;font-size:16px;font-weight:800;color:#156747}
 .status{white-space:pre-wrap;font-size:13px;background:#e2f4e9;color:#166444;border-radius:9px;padding:11px;margin-top:12px}.status.bad{background:#ffe9e6;color:#982f2a}.status.warn{background:#fff0cb;color:#765509}.hidden{display:none!important}.pending{background:#fff1d9;padding:11px;border-radius:9px;margin-top:10px;font-size:12px}.item{padding:11px 0;border-bottom:1px solid #e7eff0;font-size:13px}.item:last-child{border:0}.item small{display:block;color:#708694;font-size:12px;margin-top:4px;line-height:1.5}.item .buttons{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.item .buttons button{font-size:11px;min-height:32px;padding:5px 9px}.pill{font-size:10px;border-radius:14px;background:#e2f5ea;color:#156343;padding:4px 7px;font-weight:800}.pill.void{background:#ffe6e2;color:#98332e}.meter{display:flex;gap:10px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #e8eff0;font-size:13px}.meter small{color:#738b98;display:block}.cash{padding:8px 0;border-bottom:1px solid #edf1f2;font-size:12px}.cash span{color:#718894}.correction{padding:12px;background:#fff1ed;border:1px solid #e5b8af;border-radius:10px;margin:10px 0}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.metric{background:#f4f8f9;padding:10px;border-radius:9px}.metric span{font-size:11px;color:#718793;display:block}.metric b{font-size:14px;display:block;margin-top:5px}
 @media(max-width:880px){.grid{grid-template-columns:1fr}.card{padding:15px}}@media(max-width:500px){.two{grid-template-columns:1fr}.split{grid-template-columns:minmax(0,1fr) 110px}.split button{grid-column:2}.actions{flex-direction:column}.three{grid-template-columns:1fr}}
-details{margin:14px 0}summary{cursor:pointer;font-weight:600}.cash small{display:block;overflow-wrap:anywhere}.tabs button{flex:1}#addSplit{margin-top:12px}#splits:empty{display:none}</style></head><body>
+details{margin:14px 0}summary{cursor:pointer;font-weight:600}.cash small{display:block;overflow-wrap:anywhere}.tabs button{flex:1}#addSplit{margin-top:12px}#splits:empty{display:none}#otherTab{font-size:13px;background:transparent;border:0;text-decoration:underline;margin-bottom:8px}
+#otherTab.active{color:#165940;background:#e4f3eb}
+#filters{margin:10px 0}.cash{overflow-wrap:anywhere}.cash button{margin:6px 6px 0 0}
+</style></head><body>
 <nav aria-label="PADOVA V2 pilot navigation" style="box-sizing:border-box;background:#e6eff1;border-bottom:1px solid #ccdee3;padding:9px 18px;min-height:40px;font:600 13px system-ui,-apple-system,Segoe UI,sans-serif"><a target="_top" href="<?= shadowHomeUrl ?>" style="color:#184d60;text-decoration:none;display:inline-block;padding:4px 0">← PADOVA V2 Home</a></nav>
 <header><div class="head"><h1>PADOVA V2 · Cash Book</h1><span class="badge">SHADOW</span></div></header>
 <main>
 <div class="grid"><section>
   <div class="card">
-    <div class="tabs"><button id="expenseTab" class="active">RECORD TRANSACTION</button><button id="transferTab">ACCOUNT TRANSFER</button></div>
+    <div class="tabs"><button id="expenseTab" class="active">Record Expense</button><button id="transferTab">Account Transfer</button></div><button id="otherTab">Other Transactions</button>
     <div id="expensePanel">
       <h2 id="expenseHeading" hidden></h2>
-      <p class="hint">Customer and supplier payments appear here automatically. Enter those in Receive Payments or Supplier Payments.</p>
       <div id="editHint" class="banner hidden">Correct categories only. This keeps the original cash movement.</div>
       <div class="two">
-        <div><label for="direction">Direction</label><select id="direction"><option value="OUT">Money Out</option><option value="IN">Money In</option></select></div>
         <div><label for="expenseDate">Date</label><input id="expenseDate" type="date"></div>
         <div><label for="expenseAccount">Account</label><select id="expenseAccount"></select></div>
         <div id="singleCategory"></div>
-      </div>
-      <div id="splits"></div>
-      <div class="two">
-        <div><label for="amount">Amount (Rp)</label><input id="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="0"></div>
         <div><label for="description">Description</label><input id="description"></div>
+        <div><label for="amount">Amount (Rp)</label><input id="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="0"></div>
       </div>
+      <div id="refundLink" hidden><label for="supplierPayment">Original supplier payment</label><select id="supplierPayment"></select>
+        <p class="hint">Enter the refund reference below. This records the cash return only. Review any invoice adjustment in Purchasing.</p></div>
+      <div id="splits"></div>
       <button id="addSplit">+ Split categories</button>
       <div id="splitSummary" class="summary hidden"><div class="sum"><span>Amount</span><b id="paidTotal"></b></div><div class="sum"><span>Remaining</span><b id="categoryRemaining"></b></div></div>
       <details id="optional"><summary>Reference, recipient / payer and notes (optional)</summary>
@@ -41,30 +42,40 @@ details{margin:14px 0}summary{cursor:pointer;font-weight:600}.cash small{display
         <label for="notes">Notes</label><input id="notes">
       </details>
       <div id="reclassReasonWrap" class="hidden"><label for="reclassReason">Reason for category correction</label><input id="reclassReason" placeholder="Required for the audit history"></div>
-      <div class="actions"><button id="saveExpense" class="primary">SAVE TRANSACTION</button><button id="newExpense">NEW / CANCEL EDIT</button></div>
+      <div class="actions"><button id="saveExpense" class="primary">Save Expense</button><button id="newExpense">NEW / CANCEL EDIT</button></div>
     </div>
     <div id="transferPanel" class="hidden"><h2>Transfer Between PADOVA Accounts</h2><p class="hint">Moving Rp100,000 from Bank A to physical cash is not spending Rp100,000. The ledger records one OUT and one IN, with no operating expense.</p>
-      <div class="two"><div><label for="transferDate">Transfer date</label><input id="transferDate" type="date"></div><div><label for="transferAmount">Amount (Rp)</label><input id="transferAmount" type="number" inputmode="numeric" min="1" step="1"></div><div><label for="fromAccount">From account</label><select id="fromAccount"></select></div><div><label for="toAccount">To account</label><select id="toAccount"></select></div></div><label for="transferDescription">Description (optional)</label><input id="transferDescription" placeholder="Cash top-up, internal transfer"><label for="transferRef">Bank reference (optional)</label><input id="transferRef"><div class="actions"><button id="saveTransfer" class="primary">SAVE TRANSFER</button><button id="newTransfer">RESET TRANSFER</button></div>
+      <div class="two"><div><label for="transferDate">Transfer date</label><input id="transferDate" type="date"></div><div><label for="transferAmount">Amount (Rp)</label><input id="transferAmount" type="number" inputmode="numeric" min="1" step="1"></div><div><label for="fromAccount">From account</label><select id="fromAccount"></select></div><div><label for="toAccount">To account</label><select id="toAccount"></select></div></div><label for="transferDescription">Description (optional)</label><input id="transferDescription" placeholder="Cash top-up, internal transfer"><div class="actions"><button id="saveTransfer" class="primary">SAVE TRANSFER</button><button id="newTransfer">RESET TRANSFER</button></div>
     </div><div id="statusMessage" class="status hidden" role="status"></div><div id="pending" class="pending hidden"><b>Save confirmation uncertain.</b> Verify or retry the same request before starting a new entry.<div class="actions"><button id="retry">RETRY SAME ACTION</button><button id="discard">DISCARD PENDING</button></div></div>
   </div>
-  <div class="card"><div class="row"><h2>Manual transactions</h2><input id="expenseSearch" placeholder="Search transactions" style="max-width:190px"></div><div id="expenseHistory"></div><div id="correctionBox" class="correction hidden"><b id="correctionTitle">Correction</b><label for="correctionReason">Reason</label><input id="correctionReason" placeholder="Describe what needs correcting"><div class="actions"><button id="confirmCorrection" class="danger">CONFIRM REVERSAL</button><button id="cancelCorrection">CANCEL</button></div></div></div>
-  <div class="card"><h2>Account Transfers</h2><div id="transferHistory"></div></div>
+  <div class="card"><div class="row"><h2>Cash Book history</h2><button id="refresh">Refresh</button></div>
+    <div class="two" id="filters">
+      <div><label for="filterAccount">Account</label><select id="filterAccount"></select></div>
+      <div><label for="filterCategory">Category</label><select id="filterCategory"></select></div>
+      <div><label for="filterSource">Source</label><select id="filterSource"></select></div>
+      <div><label for="expenseSearch">Search</label><input id="expenseSearch" placeholder="Description or reference"></div>
+    </div><p class="hint">Uses the month in Monthly Overview. Correct customer and supplier payments in their original modules.</p>
+    <div id="correctionBox" class="correction hidden"><b id="correctionTitle">Correction</b><label for="correctionReason">Reason</label><input id="correctionReason" placeholder="Describe what needs correcting"><div class="actions"><button id="confirmCorrection" class="danger">CONFIRM REVERSAL</button><button id="cancelCorrection">CANCEL</button></div></div></div>
+  <div id="cashHistory" class="card"></div>
 </section><aside>
   <div class="card"><div class="row"><h2>Monthly Overview</h2><input id="period" type="month" style="max-width:155px"></div><div class="three"><div class="metric"><span>Money In</span><b id="periodIn"></b></div><div class="metric"><span>Money Out</span><b id="periodOut"></b></div><div class="metric"><span>Net cash movement</span><b id="periodNet"></b></div></div>
-    <p class="hint">Includes both transfer legs. Voided entries and reversals are excluded.</p>
+    <p class="hint">Consolidated totals exclude transfers, voids and reversals.</p>
     <div class="sum big"><span>Total expenses</span><b id="totalExpenses"></b></div>
     <details><summary>Monthly breakdown</summary>
     <div class="sum"><span>Operating expenses</span><b id="operatingTotal"></b></div>
     <div class="sum"><span>Non-operating expenses</span><b id="nonOperatingExpenses"></b></div>
     <div class="sum"><span>Other cash outflows</span><b id="otherOutflows"></b></div>
     <div class="sum"><span>Equipment / capital expenditure</span><b id="capitalExpenditure"></b></div>
-    <div class="sum"><span>Other receipts</span><b id="otherReceipts"></b></div>
+    <div class="sum"><span>Owner capital</span><b id="capitalContributions"></b></div>
+    <div class="sum"><span>Loans received</span><b id="loanReceipts"></b></div>
+    <div class="sum"><span>Other income</span><b id="otherIncome"></b></div>
+    <div class="sum"><span>Supplier refunds</span><b id="refundTotal"></b></div>
+    <div class="sum"><span>Historical other receipts</span><b id="otherReceipts"></b></div>
     <div class="sum"><span>Customer payments</span><b id="customerPayments"></b></div>
     <div class="sum"><span>Supplier payments</span><b id="supplierPayments"></b></div>
     <div class="sum"><span>Account transfers</span><b id="transferTotal"></b></div></details>
     <h3>Expenses by category</h3><div id="categoriesSummary"></div></div>
   <div class="card"><h2>Recorded Activity by Account</h2><p class="hint"><b>These are net movements, not bank balances.</b> Actual balances require verified opening amounts and reconciliation.</p><div id="accounts"></div></div>
-  <div class="card"><div class="row"><h2>Cash Book · Selected Month</h2><button id="refresh">REFRESH</button></div><p class="hint">Generated ledger. No second manual Cash Book entry.</p><div id="cashHistory"></div></div>
 </aside></div></main>
 <script>
 (()=>{'use strict';const $=id=>document.getElementById(id),KEY='padova-v2-finance-pending-v1',money=n=>{const v=Number(n)||0;return (v<0?'−':'')+'Rp'+Math.abs(v).toLocaleString('id-ID',{maximumFractionDigits:0})},esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -74,31 +85,38 @@ try{pending=JSON.parse(sessionStorage.getItem(KEY)||'null')}catch{pending=null}
 const rpc=body=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).v2OwnerApi(body));
 function message(t,type='ok'){$('statusMessage').textContent=t;$('statusMessage').className='status'+(type==='ok'?'':' '+type)}
 function fillOptions(select,items,placeholder){const old=select.value;select.replaceChildren(new Option(placeholder,''));items.forEach(x=>select.appendChild(new Option(x.name,x.id||x.code)));if(items.some(x=>(x.id||x.code)===old))select.value=old}
+let formMode='expense';
 function showTab(mode){
-  $('expensePanel').classList.toggle('hidden',mode!=='expense');
-  $('transferPanel').classList.toggle('hidden',mode==='expense');
-  $('expenseTab').classList.toggle('active',mode==='expense');
-  $('transferTab').classList.toggle('active',mode==='transfer');
+  $('expensePanel').classList.toggle('hidden',mode==='transfer');
+  $('transferPanel').classList.toggle('hidden',mode!=='transfer');
+  for(const name of ['expense','transfer','other'])$(name+'Tab').classList.toggle('active',name===mode);
+}
+function refundFields(){
+  const refund=formMode==='other'&&splits[0].category==='SUPPLIER_REFUND';
+  $('refundLink').hidden=!refund;
+  if(refund)$('optional').open=true;
+  $('reference').previousElementSibling.textContent=refund?'Refund reference (required)':'Reference / receipt number';
 }
 function drawSplits(){
-  const multiple=splits.length>1;
-  const direction=$('direction').value;
+  const multiple=splits.length>1,other=formMode==='other';
   $('singleCategory').replaceChildren();
   $('splits').replaceChildren();
   $('singleCategory').hidden=multiple;
   $('splitSummary').classList.toggle('hidden',!multiple);
-  $('addSplit').hidden=state.categories.filter(c=>c.direction===direction&&!c.historical).length<2;
+  $('addSplit').hidden=other;
+  $('saveExpense').textContent=editing?'Save correction':other?'Save Transaction':'Save Expense';
+  refundFields();
   splits.forEach((line,i)=>{
     const row=document.createElement('div');
     if(multiple)row.className='split';
     const label=document.createElement('label');
-    label.textContent='Category';
+    label.textContent=other?'Transaction type':'Category';
     const select=document.createElement('select');
     select.dataset.i=i;
     select.dataset.f='category';
-    select.add(new Option('Choose category',''));
-    for(const c of state.categories){
-      if(c.direction===direction&&(!c.historical||c.code===line.category))select.add(new Option(c.name,c.code));
+    select.add(new Option(other?'Choose transaction type':'Choose category',''));
+    for(const c of other?state.exceptionTypes:state.categories){
+      if(!c.historical||c.code===line.category)select.add(new Option(c.name,c.code));
     }
     select.value=line.category;
     label.appendChild(select);
@@ -107,6 +125,8 @@ function drawSplits(){
       const label=document.createElement('label');
       label.textContent='Amount (Rp)';
       const input=document.createElement('input');
+      input.readOnly=i===splits.length-1;
+      if(input.readOnly)label.textContent='Remainder (Rp)';
       input.type='number';input.min=1;input.step=1;input.value=line.amount;
       input.dataset.i=i;input.dataset.f='amount';
       label.appendChild(input);row.appendChild(label);
@@ -117,45 +137,77 @@ function drawSplits(){
   });
   sums();
 }
-function sums(){const total=Number($('amount').value)||0,sum=splits.reduce((n,s)=>n+(Number(s.amount)||0),0);$('paidTotal').textContent=money(total);$('categoryRemaining').textContent=money(total-sum)}
-function freshExpense(){editing=null;['payee','description','amount','reference','notes','reclassReason'].forEach(id=>$(id).value='');$('expenseAccount').value='';$('expenseDate').value=today();$('expenseHeading').textContent='Record Paid Expense';$('saveExpense').textContent='SAVE TRANSACTION';$('editHint').classList.add('hidden');$('reclassReasonWrap').classList.add('hidden');for(const id of ['payee','description','amount','reference','notes','expenseAccount','expenseDate'])$(id).disabled=false;$('direction').value='OUT';$('optional').open=false;showTab('expense');splits=[{category:'',amount:''}];drawSplits();lock()}
-function freshTransfer(){['transferAmount','transferDescription','transferRef'].forEach(id=>$(id).value='');$('transferDate').value=today();$('fromAccount').value='';$('toAccount').value='';lock()}
-function editCategories(id){if(pending)return;const e=state.expenses.find(x=>x.id===id);if(!e||e.status!=='ACTIVE')return;showTab('expense');editing=e;$('direction').value=e.splits[0].type==='OTHER_RECEIPT'?'IN':'OUT';$('expenseHeading').textContent='Correct Categories · '+e.no;$('saveExpense').textContent='SAVE CATEGORY CORRECTION';$('expenseDate').value=e.date;$('expenseAccount').value=e.accountId;$('payee').value=e.payee;$('description').value=e.description;$('amount').value=e.amount;$('reference').value=e.reference;$('notes').value=e.notes;for(const id of ['payee','description','amount','reference','notes','expenseAccount','expenseDate'])$(id).disabled=true;splits=e.splits.map(s=>({...s}));$('reclassReason').value='';$('reclassReasonWrap').classList.remove('hidden');$('editHint').classList.remove('hidden');drawSplits();lock();window.scrollTo({top:0,behavior:'smooth'})}
-function drawAccounts(){['expenseAccount','fromAccount','toAccount'].forEach(id=>fillOptions($(id),state.accounts,'Choose account / cash'));const root=$('accounts');root.replaceChildren();state.accounts.forEach(a=>{const el=document.createElement('div');el.className='meter';el.innerHTML='<div><b>'+esc(a.name)+'</b><small>Month IN '+money(a.periodIn)+' · OUT '+money(a.periodOut)+'</small></div><b>'+money(a.periodIn-a.periodOut)+'</b>';root.appendChild(el)})}
+function sums(){
+  if(splits.length>1){
+    const last=splits.length-1;
+    const remainder=Number($('amount').value)-splits.slice(0,last).reduce((n,s)=>n+Number(s.amount),0);
+    splits[last].amount=Math.max(0,remainder);
+    $('splits').querySelectorAll('input')[last].value=splits[last].amount;
+  }
+  const total=Number($('amount').value)||0,sum=splits.reduce((n,s)=>n+(Number(s.amount)||0),0);$('paidTotal').textContent=money(total);$('categoryRemaining').textContent=money(total-sum)}
+function freshExpense(mode='expense'){formMode=mode;editing=null;$('supplierPayment').value='';['payee','description','amount','reference','notes','reclassReason'].forEach(id=>$(id).value='');$('expenseAccount').value='';$('expenseDate').value=today();$('expenseHeading').textContent='Record Paid Expense';$('saveExpense').textContent='Save Expense';$('editHint').classList.add('hidden');$('reclassReasonWrap').classList.add('hidden');for(const id of ['payee','description','amount','reference','notes','expenseAccount','expenseDate'])$(id).disabled=false;$('optional').open=false;showTab(mode);splits=[{category:'',amount:''}];drawSplits();lock()}
+function freshTransfer(){['transferAmount','transferDescription'].forEach(id=>$(id).value='');$('transferDate').value=today();$('fromAccount').value='';$('toAccount').value='';lock()}
+function editCategories(id){if(pending)return;const e=state.expenses.find(x=>x.id===id);if(!e||e.status!=='ACTIVE')return;formMode='expense';showTab('expense');editing=e;$('expenseHeading').textContent='Correct Categories · '+e.no;$('saveExpense').textContent='SAVE CATEGORY CORRECTION';$('expenseDate').value=e.date;$('expenseAccount').value=e.accountId;$('payee').value=e.payee;$('description').value=e.description;$('amount').value=e.amount;$('reference').value=e.reference;$('notes').value=e.notes;for(const id of ['payee','description','amount','reference','notes','expenseAccount','expenseDate'])$(id).disabled=true;splits=e.splits.map(s=>({...s}));$('reclassReason').value='';$('reclassReasonWrap').classList.remove('hidden');$('editHint').classList.remove('hidden');drawSplits();lock();window.scrollTo({top:0,behavior:'smooth'})}
+function drawAccounts(){
+  fillOptions($('supplierPayment'),state.refundable.map(p=>({id:p.id,name:p.party+' · '+p.name+' · '+money(p.amount)})),'Choose original payment');
+  ['expenseAccount','fromAccount','toAccount'].forEach(id=>fillOptions($(id),state.accounts,'Choose account / cash'));const root=$('accounts');root.replaceChildren();state.accounts.forEach(a=>{const el=document.createElement('div');el.className='meter';el.innerHTML='<div><b>'+esc(a.name)+'</b><small>Month IN '+money(a.periodIn)+' · OUT '+money(a.periodOut)+'</small></div><b>'+money(a.periodIn-a.periodOut)+'</b>';root.appendChild(el)})}
 function drawSummary(){
-  for(const key of ['nonOperatingExpenses','totalExpenses','otherOutflows','transferTotal','otherReceipts','supplierPayments','customerPayments','capitalExpenditure'])$(key).textContent=money(state[key]);
+  for(const key of ['capitalContributions','loanReceipts','otherIncome','refundTotal','nonOperatingExpenses','totalExpenses','otherOutflows','transferTotal','otherReceipts','supplierPayments','customerPayments','capitalExpenditure'])$(key).textContent=money(state[key]);
   $('periodIn').textContent=money(state.periodIn);$('periodOut').textContent=money(state.periodOut);$('periodNet').textContent=money(state.netMovement);$('operatingTotal').textContent=money(state.operatingExpenses);const root=$('categoriesSummary');root.replaceChildren();state.byCategory.filter(c=>['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(c.type)).forEach(c=>{const el=document.createElement('div');el.className='meter';el.innerHTML='<span>'+esc(c.name)+'</span><b>'+money(c.total)+'</b>';root.appendChild(el)})}
-function drawHistory(){let root=$('expenseHistory');root.replaceChildren();const q=$('expenseSearch').value.toUpperCase();const list=state.expenses.filter(e=>(e.no+' '+e.payee+' '+e.description).toUpperCase().includes(q)).slice(0,30);list.forEach(e=>{const el=document.createElement('div');el.className='item';el.innerHTML='<div class="row"><b>'+esc(e.no)+' · '+(e.splits[0].type==='OTHER_RECEIPT'?'+':'−')+money(e.amount)+'</b><span class="pill '+(e.status==='VOID'?'void':'')+'">'+esc(e.status)+'</span></div><small>'+esc(e.date)+' · '+esc(e.description)+' · '+esc(e.accountId)+'</small><small>'+e.splits.map(s=>esc(state.categories.find(c=>c.code===s.category)?.name||s.category)+' '+money(s.amount)).join(' + ')+'</small>';const bar=document.createElement('div');bar.className='buttons';if(e.status==='ACTIVE'){const edit=document.createElement('button');edit.textContent='EDIT CATEGORY';edit.onclick=()=>editCategories(e.id);const cancel=document.createElement('button');cancel.textContent='VOID';cancel.className='danger';cancel.onclick=()=>chooseVoid('expense',e);bar.append(edit,cancel)}el.appendChild(bar);root.appendChild(el)});if(!list.length)root.textContent='No manual transactions.';
-root=$('transferHistory');root.replaceChildren();state.transfers.slice(0,25).forEach(t=>{const el=document.createElement('div');el.className='item';el.innerHTML='<div class="row"><b>'+money(t.amount)+'</b><span class="pill '+(t.status==='VOID'?'void':'')+'">'+esc(t.status)+'</span></div><small>'+esc(t.date)+' · '+esc(t.from)+' → '+esc(t.to)+'</small>';if(t.status==='ACTIVE'){const b=document.createElement('button');b.textContent='VOID TRANSFER';b.className='danger';b.onclick=()=>chooseVoid('transfer',t);el.appendChild(b)}root.appendChild(el)});if(!state.transfers.length)root.textContent='No transfers recorded.'}
+function drawHistory(){
+  fillOptions($('filterAccount'),state.accounts,'All accounts');
+  const options=values=>[...new Set(values)].sort().map(name=>({id:name,name}));
+  fillOptions($('filterCategory'),options(state.cash.flatMap(c=>c.categories)),'All categories');
+  fillOptions($('filterSource'),options(state.cash.map(c=>c.source)),'All sources');
+}
 function drawCash(){
-  const root=$('cashHistory');
+  const root=$('cashHistory'),query=$('expenseSearch').value.trim().toLowerCase();
   root.replaceChildren();
   const names=new Map(state.accounts.map(a=>[a.id,a.name]));
+  const entries=new Map([...state.expenses,...state.transfers].map(e=>[e.id,e]));
   for(const c of state.cash){
+    if($('filterAccount').value&&c.accountId!==$('filterAccount').value)continue;
+    if($('filterSource').value&&c.source!==$('filterSource').value)continue;
+    if($('filterCategory').value&&!c.categories.includes($('filterCategory').value))continue;
+    const details=[c.reference,c.counterparty,c.description].filter(Boolean).join(' · ');
+    if(![details,c.documents,c.sourceId].join(' ').toLowerCase().includes(query))continue;
     const el=document.createElement('div');
     el.className='cash';
-    const details=[c.reference,c.counterparty,c.description].filter(Boolean).join(' · ');
     el.innerHTML='<small>'+esc(c.date)+' · '+esc(names.get(c.accountId)||c.accountId)+'</small>'+
       '<div class="row"><b>'+esc(c.category)+'</b><b>'+(c.direction==='IN'?'+':'−')+money(c.amount)+'</b></div>'+
-      '<small>'+esc(details)+'</small><small>'+esc(c.source)+'</small>';
+      '<small>'+esc(details)+'</small><small>'+esc(c.manual?'Manual':'Automatic · '+c.source)+' · '+esc(c.documents)+'</small>';
     if(c.balance!==undefined)el.append('Balance '+money(c.balance));
+    const record=entries.get(c.sourceId);
+    function action(text,fn){
+      const button=document.createElement('button');
+      button.textContent=text;button.onclick=fn;button.disabled=busy||!!pending;
+      el.appendChild(button);
+    }
+    if(c.editable)action('Edit categories',()=>editCategories(c.sourceId));
+    if(record?.status==='ACTIVE'&&(c.manual||c.isTransfer)){
+      action(c.manual?'Void':'Reverse transfer',()=>{
+        chooseVoid(c.manual?'expense':'transfer',record);
+        $('correctionBox').scrollIntoView({block:'center'});
+      });
+    }
     root.appendChild(el);
   }
-  if(!state.cash.length)root.textContent='No recorded cash activity this month.';
+  if(!root.children.length)root.textContent='No matching transactions.';
 }
-function lock(){const blocked=busy||!!pending;document.querySelectorAll('button,input,select,textarea').forEach(el=>{if(!['period','expenseSearch'].includes(el.id))el.disabled=blocked});if(editing)for(const id of ['direction','payee','description','amount','reference','notes','expenseAccount','expenseDate'])$(id).disabled=true;$('pending').classList.toggle('hidden',!pending);$('retry').disabled=busy;$('discard').disabled=busy}
-async function refresh(){try{busy=true;lock();const r=await rpc({action:'financeSnapshot',period:$('period').value});if(!r?.ok)throw Error(r?.message||'Cannot load finance data');state=r;drawAccounts();drawSummary();drawHistory();drawCash();if(!pending&&!editing){freshExpense();freshTransfer()}message('Cash Book loaded.')}catch(e){message(e.message||String(e),'bad')}finally{busy=false;lock()}}
-function payloadExpense(){const amount=Number($('amount').value);if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Enter a positive whole-Rupiah amount');if(splits.some(s=>!s.category))throw Error('Choose a category for each line');const list=splits.map(s=>({category:s.category,amount:splits.length===1?amount:Number(s.amount)}));if(list.some(s=>!Number.isSafeInteger(s.amount)||s.amount<=0)||list.reduce((n,s)=>n+s.amount,0)!==amount)throw Error('Category amounts must add up exactly to the transaction');if(new Set(list.map(s=>s.category)).size!==list.length)throw Error('Use each category only once');if(!editing){if(!$('description').value.trim()||!$('expenseAccount').value)throw Error('Description and account are required');return {action:'recordExpense',direction:$('direction').value,requestId:crypto.randomUUID(),expenseDate:$('expenseDate').value,accountId:$('expenseAccount').value,payee:$('payee').value.trim(),description:$('description').value.trim(),amount,reference:$('reference').value.trim(),notes:$('notes').value.trim(),splits:list,period:$('period').value}}const reason=$('reclassReason').value.trim();if(!reason)throw Error('Explain this category correction');return {action:'reclassifyExpense',requestId:crypto.randomUUID(),expenseId:editing.id,expectedRevision:editing.revision,splits:list,reason,period:$('period').value}}
-function payloadTransfer(){const amount=Number($('transferAmount').value),from=$('fromAccount').value,to=$('toAccount').value;if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Enter positive whole-Rupiah amount');if(!from||!to||from===to)throw Error('Choose two different accounts');return {action:'transferAccounts',requestId:crypto.randomUUID(),transferDate:$('transferDate').value,fromAccount:from,toAccount:to,amount,description:$('transferDescription').value.trim(),reference:$('transferRef').value.trim(),period:$('period').value}}
-function queue(body){if(pending)throw Error('Resolve the pending action first');pending=body;sessionStorage.setItem(KEY,JSON.stringify(body));lock();sendPending()}
+function lock(){const blocked=busy||!!pending;document.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=blocked&&!['expenseSearch','filterSource','filterCategory','filterAccount'].includes(el.id)});if(editing)for(const id of ['payee','description','amount','reference','notes','expenseAccount','expenseDate'])$(id).disabled=true;$('pending').classList.toggle('hidden',!pending);$('retry').disabled=busy;$('discard').disabled=busy}
+async function refresh(){try{busy=true;lock();const r=await rpc({action:'financeSnapshot',period:$('period').value});if(!r?.ok)throw Error(r?.message||'Cannot load finance data');state=r;drawAccounts();drawSummary();drawHistory();drawCash();if(!editing&&!splits.length){freshExpense();freshTransfer()}else drawSplits();message(pending?'Resolve the pending save before entering another transaction.':'Cash Book loaded.')}catch(e){message(e.message||String(e),'bad')}finally{busy=false;lock()}}
+function payloadExpense(){const amount=Number($('amount').value);if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Enter a positive whole-Rupiah amount');if(splits.some(s=>!s.category))throw Error('Choose a category for each line');const list=splits.map(s=>({category:s.category,amount:splits.length===1?amount:Number(s.amount)}));if(list.some(s=>!Number.isSafeInteger(s.amount)||s.amount<=0)||list.reduce((n,s)=>n+s.amount,0)!==amount)throw Error('Category amounts must add up exactly to the transaction');if(new Set(list.map(s=>s.category)).size!==list.length)throw Error('Use each category only once');if(formMode==='other'&&list[0].category==='SUPPLIER_REFUND'&&(!$('supplierPayment').value||!$('reference').value.trim()))throw Error('Select the original payment and enter the refund reference');if(!editing){if(!$('description').value.trim()||!$('expenseAccount').value)throw Error('Description and account are required');return {action:'recordExpense',requestId:crypto.randomUUID(),expenseDate:$('expenseDate').value,accountId:$('expenseAccount').value,payee:$('payee').value.trim(),description:$('description').value.trim(),amount,reference:$('reference').value.trim(),notes:$('notes').value.trim(),transactionType:formMode==='other'?list[0].category:'',
+    supplierPaymentId:$('supplierPayment').value,splits:formMode==='other'?[]:list,period:$('period').value}}const reason=$('reclassReason').value.trim();if(!reason)throw Error('Explain this category correction');return {action:'reclassifyExpense',requestId:crypto.randomUUID(),expenseId:editing.id,expectedRevision:editing.revision,splits:list,reason,period:$('period').value}}
+function payloadTransfer(){const amount=Number($('transferAmount').value),from=$('fromAccount').value,to=$('toAccount').value;if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Enter positive whole-Rupiah amount');if(!from||!to||from===to)throw Error('Choose two different accounts');return {action:'transferAccounts',requestId:crypto.randomUUID(),transferDate:$('transferDate').value,fromAccount:from,toAccount:to,amount,description:$('transferDescription').value.trim(),period:$('period').value}}
+function queue(body){if(pending)throw Error('Resolve the pending action first');$('discard').textContent='DISCARD PENDING';pending=body;sessionStorage.setItem(KEY,JSON.stringify(body));lock();sendPending()}
 async function sendPending(){if(!pending)return;try{busy=true;lock();const action=pending.action,r=await rpc(pending);if(r?.unposted){
     pending=null;
     sessionStorage.removeItem(KEY);
     message(r.message,'bad');
     return;
   }
-  if(!r?.ok)throw Error(r?.message||'Save failed');pending=null;sessionStorage.removeItem(KEY);state=r;drawAccounts();drawSummary();drawHistory();drawCash();freshExpense();freshTransfer();if(action==='transferAccounts'||action==='voidTransfer')showTab('transfer');$('correctionBox').classList.add('hidden');voidTarget=null;message(({recordExpense:'Transaction recorded once.',reclassifyExpense:'Categories updated. Cash Book unchanged.',voidExpense:'Transaction reversed.',transferAccounts:'Transfer posted as balanced OUT and IN.',voidTransfer:'Transfer reversed in both accounts.'})[action]+(r.duplicate?' Existing request recognized.':''))}catch(e){message('Result uncertain: '+(e.message||String(e))+'. Retry with the SAME request ID.','warn')}finally{busy=false;lock()}}
-function chooseVoid(kind,record){if(pending)return;voidTarget={kind,record};$('correctionTitle').textContent=kind==='expense'?'Void '+record.no+'?':'Reverse account transfer?';$('correctionReason').value='';$('correctionBox').classList.remove('hidden')}
+  if(!r?.ok)throw Error(r?.message||'Save failed');pending=null;sessionStorage.removeItem(KEY);state=r;drawAccounts();drawSummary();drawHistory();drawCash();if(action==='transferAccounts'||action==='voidTransfer'){freshTransfer();showTab('transfer')}else freshExpense(formMode);$('correctionBox').classList.add('hidden');voidTarget=null;message(({recordExpense:'Transaction recorded once.',reclassifyExpense:'Categories updated. Cash Book unchanged.',voidExpense:'Transaction reversed.',transferAccounts:'Transfer posted as balanced OUT and IN.',voidTransfer:'Transfer reversed in both accounts.'})[action]+(r.duplicate?' Existing request recognized.':''))}catch(e){message('Result uncertain: '+(e.message||String(e))+'. Retry with the SAME request ID.','warn')}finally{busy=false;lock()}}
+function chooseVoid(kind,record){if(pending)return;voidTarget={kind,record};$('correctionTitle').textContent=kind==='expense'?'Void '+record.no+' in the Cash Book?':'Reverse both legs of this transfer?';$('correctionReason').value='';$('correctionBox').classList.remove('hidden')}
 $('splits').oninput=e=>{
   const {i,f}=e.target.dataset;
   if(f==='amount'){splits[i].amount=e.target.value;sums()}
@@ -163,7 +215,7 @@ $('splits').oninput=e=>{
 $('splits').onchange=e=>{
   const {i,f}=e.target.dataset;
   if(!f)return;
-  splits[i][f]=e.target.value;
+  splits[i][f]=e.target.value;refundFields();
   
 };
 $('splits').onclick=e=>{
@@ -178,20 +230,25 @@ $('amount').oninput=()=>{
 };
 $('addSplit').onclick=()=>{
   if(splits.length>=20)return message('Maximum 20 categories','bad');
+  if(splits.length===1)splits[0].amount='';
   const remaining=Number($('amount').value)-splits.reduce((sum,s)=>sum+Number(s.amount),0);
   splits.push({category:'',amount:remaining>0?remaining:''});
   drawSplits();
 };
 $('singleCategory').onchange=$('splits').onchange;
-$('direction').onchange=()=>{
-  const choices=state.categories.filter(c=>c.direction===$('direction').value&&!c.historical);
-  splits=[{category:choices.length===1?choices[0].code:'',amount:$('amount').value}];
-  drawSplits();
-};
-$('expenseTab').onclick=()=>showTab('expense');
-$('transferTab').onclick=()=>showTab('transfer');$('newExpense').onclick=()=>{freshExpense();message('Ready for next transaction.')};$('newTransfer').onclick=()=>{freshTransfer();message('Ready for next transfer.')};$('saveExpense').onclick=()=>{try{queue(payloadExpense())}catch(e){message(e.message||String(e),'bad')}};$('saveTransfer').onclick=()=>{try{queue(payloadTransfer())}catch(e){message(e.message||String(e),'bad')}};
-$('confirmCorrection').onclick=()=>{try{if(!voidTarget||!$('correctionReason').value.trim())throw Error('Enter the correction reason');const {kind,record}=voidTarget;const warning=kind==='expense'?'This is a BOOKKEEPING reversal, not an actual cash refund. Continue?':'Reverse BOTH account transfer legs?';if(!confirm(warning))return;queue({action:kind==='expense'?'voidExpense':'voidTransfer',requestId:crypto.randomUUID(),[kind==='expense'?'expenseId':'transferId']:record.id,reason:$('correctionReason').value.trim(),period:$('period').value})}catch(e){message(e.message||String(e),'bad')}};
-$('cancelCorrection').onclick=()=>{voidTarget=null;$('correctionBox').classList.add('hidden')};$('retry').onclick=sendPending;$('discard').onclick=()=>{if(!confirm('First check Cash Book and history for an already posted transaction. Discard pending?'))return;pending=null;sessionStorage.removeItem(KEY);lock();message('Pending action discarded; reconcile before entering again.','warn')} ;$('period').onchange=refresh;$('refresh').onclick=refresh;$('expenseSearch').oninput=drawHistory;
+function switchForm(mode){
+  if(formMode!==mode){
+    if(editing||$('description').value||$('amount').value||splits.some(s=>s.category)||$('notes').value||$('reference').value||$('payee').value)
+      return message('Save or reset the current form before switching.','warn');
+    freshExpense(mode);
+  }else showTab(mode);
+}
+$('expenseTab').onclick=()=>switchForm('expense');
+$('otherTab').onclick=()=>switchForm('other');
+for(const id of ['filterSource','filterCategory','filterAccount'])$(id).onchange=drawCash;
+$('transferTab').onclick=()=>showTab('transfer');$('newExpense').onclick=()=>{freshExpense(formMode);message('Ready for next transaction.')};$('newTransfer').onclick=()=>{freshTransfer();message('Ready for next transfer.')};$('saveExpense').onclick=()=>{try{queue(payloadExpense())}catch(e){message(e.message||String(e),'bad')}};$('saveTransfer').onclick=()=>{try{queue(payloadTransfer())}catch(e){message(e.message||String(e),'bad')}};
+$('confirmCorrection').onclick=()=>{try{if(!voidTarget||!$('correctionReason').value.trim())throw Error('Enter the correction reason');const {kind,record}=voidTarget;queue({action:kind==='expense'?'voidExpense':'voidTransfer',requestId:crypto.randomUUID(),[kind==='expense'?'expenseId':'transferId']:record.id,reason:$('correctionReason').value.trim(),period:$('period').value})}catch(e){message(e.message||String(e),'bad')}};
+$('cancelCorrection').onclick=()=>{voidTarget=null;$('correctionBox').classList.add('hidden')};$('retry').onclick=sendPending;$('discard').onclick=()=>{if($('discard').textContent!=='CONFIRM DISCARD'){message('Check Cash Book history first. A discarded request may already have posted.','warn');$('discard').textContent='CONFIRM DISCARD';return}$('discard').textContent='DISCARD PENDING';pending=null;sessionStorage.removeItem(KEY);lock();message('Pending action discarded; reconcile before entering again.','warn')} ;$('period').onchange=refresh;$('refresh').onclick=refresh;$('expenseSearch').oninput=drawCash;
 $('period').value=today().slice(0,7);$('expenseDate').value=today();$('transferDate').value=today();if(pending)message('An earlier action may have posted. Use retry with the same request ID.','warn');lock();refresh();
 })();
 </script></body></html>
