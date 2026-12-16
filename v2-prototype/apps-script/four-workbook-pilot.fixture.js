@@ -621,16 +621,47 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       v2ManageStaffDevice({action:'revoke'});
       must(!v2StaffApi(lookup).ok&&!v2StaffApi(receipt).ok,'revoked tablet cannot look up or submit');
     }
+    {
+      const period='2026-12', snapshot=()=>v2FinanceSnapshot_(ss,period);
+      const before=snapshot(), old=before.expenses[0];
+      must(before.operatingExpenses===15000,'existing utility payment');
+      const payment={action:'recordExpense',expenseDate:'2026-12-08',period,accountId:'DEMO-CASH',description:'Fixture',amount:100};
+      const other='OTHER_CASH_OUTFLOW',nonop='NON_OPERATING_EXPENSE';
+      const line=(category,type,amount=100)=>({category,type,amount});
+      const send=(requestId,...splits)=>v2OwnerApi({...payment,requestId,splits});
+      for(const code of ['DRAW','PRINCIPAL','ASSET']){
+        const result=send('pay-'+code,line(code,other));
+        must(result.ok&&result.totalExpenses===15000,code+' excluded from expenses '+result.message);
+      }
+      must(!send('wrong-type',line('DRAW','OPERATING_EXPENSE')).ok,'reject incorrect classification');
+      must(!send('bad-split',line('INTEREST',nonop,99)).ok,'reject unbalanced split');
+      const interest=send('pay-interest',line('INTEREST',nonop));
+      must(interest.nonOperatingExpenses===100,'interest expense');
+      const mixed=[line('INTEREST',nonop,25),line('PRINCIPAL',other,75)];
+      v2Sheet_(ss,'Expense Events').failNext=true;
+      must(!send('pay-mixed',...mixed).ok,'interrupt after cash write');
+      const paid=send('pay-mixed',...mixed);
+      must(paid.duplicate&&paid.periodOut-before.periodOut===500&&paid.otherOutflows===375&&paid.totalExpenses===15125,'mixed retry');
+      must(paid.byCategory.reduce((sum,c)=>sum+c.total,0)===15500,'category reconciliation');
+      must(JSON.stringify(paid.expenses.find(e=>e.id===old.id))===JSON.stringify(old),'preserve earlier expense');
+      const edit={action:'reclassifyExpense',requestId:'edit-interest',expenseId:interest.expenseId,expectedRevision:1,splits:[line('DRAW',other)],reason:'Correction',period};
+      must(v2OwnerApi(edit).totalExpenses===15025&&v2OwnerApi(edit).duplicate&&snapshot().periodOut===paid.periodOut,'audited correction');
+      const cancel={action:'voidExpense',requestId:'void-mixed',expenseId:paid.expenseId,reason:'Correction',period};
+      must(v2OwnerApi(cancel).otherOutflows===400&&v2OwnerApi(cancel).duplicate&&snapshot().periodIn-before.periodIn===100,'single reversal');
+      const moved=v2OwnerApi({action:'transferAccounts',requestId:'transfer-funds',period,transferDate:'2026-12-08',fromAccount:'DEMO-CASH',toAccount:'DEMO-BANK-A',amount:50});
+      must(moved.transferTotal===50&&moved.netMovement===before.netMovement-400&&moved.totalExpenses===15000,'balanced transfer');
+    }
+    const financeAudit=v2OwnerApi({action:'pilotAuditSnapshot'});
+    must(financeAudit.ok&&!financeAudit.issues.some(i=>i.module==='Finance'),'finance audit');
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
       cashEntries:v2Rows_(v2Sheet_(ss,'Cash Book'),12).length,
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
       purchasedAmount:bill.total,originalReceivable:inv.invoices.find(x=>x.soNo==='SO-PILOT-01').dueNow,
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
-      testCases:['catalog category restrictions and inactive historical SO/purchase edits','purchase/receipt','SO and stock','customer DP and Cash Book',
+      testCases:['classified expenses, other outflows, balanced transfers, mixed retries, corrections and voids','catalog category restrictions and inactive historical SO/purchase edits','purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
         'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list','same-SKU custom-size SO lines, partial shipment, final invoice and combined-stock guard','adding a second size to an existing SO retains the original line']};
   `;
   return new Function('SpreadsheetApp','Utilities','Session','LockService','PropertiesService',
     'HtmlService','ContentService','Logger','ScriptApp',sourceCode+'\n'+suite)(SpreadsheetApp,Utilities,Session,LockService,PropertiesService,HtmlService,ContentService,Logger,ScriptApp);
 }
-
