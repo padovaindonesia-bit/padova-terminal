@@ -665,15 +665,16 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       must(record('CAPEX').capitalExpenditure===200&&summary().totalExpenses===start.totalExpenses+1000,'capital spending');
       must(!record('RECEIPT','OUT').ok&&!record('WAGES','IN',{requestId:'wrong-in'}).ok,'direction restrictions');
       must(!record('RECEIPT','IN',{reference:'customer-pay-1'}).ok&&!record('OTHER','OUT',{reference:'supplier-pay-1'}).ok,'generated references blocked');
-      const receipt=record('RECEIPT','IN');
-      must(receipt.otherReceipts===200&&record('RECEIPT','IN').duplicate,'receipt retry');
+      const income={transactionType:'NON_SALES',splits:[]};
+      const receipt=record('RECEIPT','IN',income);
+      must(receipt.otherIncome===200&&record('RECEIPT','IN',income).duplicate,'receipt retry');
       must(!v2OwnerApi({action:'reclassifyExpense',expenseId:receipt.expenseId,requestId:'cross-dir',reason:'test',expectedRevision:1,splits:[{category:'WAGES',amount:200}]}).ok,'cannot change direction');
       const undo={action:'voidExpense',period,expenseId:receipt.expenseId,reason:'error',requestId:'undo-receipt'};
       must(v2OwnerApi(undo).ok&&v2OwnerApi(undo).duplicate&&summary().periodIn===start.periodIn,'void excludes both sides');
-      const report=record('RECEIPT','IN',{requestId:'new-receipt'});
+      const report=record('RECEIPT','IN',{...income,requestId:'new-receipt'});
       must(report.customerPayments>0&&report.supplierPayments>0,'automatic payment sources');
-      must(report.periodIn===report.customerPayments+report.otherReceipts+report.transferTotal,'money in reconciles');
-      must(report.periodOut===report.supplierPayments+report.totalExpenses+report.otherOutflows+report.capitalExpenditure+report.transferTotal,'money out reconciles');
+      must(report.periodIn===report.customerPayments+report.otherIncome,'money in reconciles');
+      must(report.periodOut===report.supplierPayments+report.totalExpenses+report.otherOutflows+report.capitalExpenditure,'money out reconciles');
       must(report.accounts.reduce((n,a)=>n+a.periodIn-a.periodOut,0)===report.netMovement,'account reconciliation');
       must(!report.openingBalanceKnown&&report.cash.every(c=>c.balance===undefined),'no invented balances');
       const account=v2Sheet_(ss,'Payment Accounts').rows.find(r=>r[0]==='DEMO-CASH');
@@ -682,6 +683,41 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       const activity=report.accounts.find(a=>a.id==='DEMO-CASH');
       must(balance===50000+activity.periodIn-activity.periodOut,'verified opening balance');
     }
+    {
+      const period='2027-01',date='2027-01-04';
+      const before=v2FinanceSnapshot_(ss,'2026-12');
+      const invoke=body=>v2OwnerApi({...body,period});
+      const transfer={action:'transferAccounts',transferDate:date,requestId:'bank-move',amount:10000000,fromAccount:'DEMO-BANK-A',toAccount:'DEMO-CASH'};
+      must(!invoke({...transfer,toAccount:transfer.fromAccount}).ok,'same account rejected');
+      const moved=invoke(transfer);
+      must(moved.ok&&invoke(transfer).duplicate&&moved.periodIn===0&&moved.periodOut===0&&moved.totalExpenses===0&&moved.netMovement===0,'exclude transfer');
+      must(moved.accounts.find(a=>a.id===transfer.fromAccount).periodOut===10000000&&moved.accounts.find(a=>a.id===transfer.toAccount).periodIn===10000000,'include both transfer legs by account');
+      const other=(transactionType,extra={})=>invoke({action:'recordExpense',requestId:'other-'+transactionType,expenseDate:date,amount:100,description:'Fixture',accountId:'DEMO-CASH',transactionType,...extra});
+      for(const type of ['CAPITAL','BORROW','BANK_INTEREST','PRIVE','REPAY','FIXED_ASSET','NON_SALES']){
+        const saved=other(type);
+        must(saved.ok&&other(type).duplicate,'automatic direction '+type+' '+saved.message);
+      }
+      const payment=before.refundable.find(x=>x.amount>=1000);
+      const refund={supplierPaymentId:payment.id,reference:'return-1'};
+      must(!other('SUPPLIER_REFUND').ok,'refund link required');
+      const apBefore=JSON.stringify(v2SupplierBills_(ss));
+      const result=other('SUPPLIER_REFUND',refund);
+      must(result.ok&&result.refundTotal===100&&other('SUPPLIER_REFUND',refund).duplicate,'linked refund '+result.message);
+      must(!other('SUPPLIER_REFUND',{...refund,requestId:'second-refund'}).ok,'duplicate refund reference');
+      must(!other('SUPPLIER_REFUND',{...refund,requestId:'over-refund',reference:'return-2',amount:payment.amount}).ok,'cumulative refund cap');
+      must(JSON.stringify(v2SupplierBills_(ss))===apBefore,'refund does not repost A/P');
+      must(result.otherIncome===200&&result.periodIn===500&&result.periodOut===300&&result.totalExpenses===0,'exception totals');
+      must(v2FinanceSnapshot_(ss,'2026-12').netMovement===before.netMovement,'cross month isolation');
+      const expense=invoke({action:'recordExpense',expenseDate:date,requestId:'split-fee',amount:150,accountId:'DEMO-CASH',description:'Fixture',splits:[{category:'WAGES',amount:100},{category:'INTEREST',amount:50}]});
+      must(expense.totalExpenses===150&&expense.nonOperatingExpenses===50,'expense split');
+      const settlement={...customerReq,requestId:'settle-original',paymentType:'FULL',amount:120000,allocations:[{soNo:'SO-PILOT-01',amount:120000}]};
+      const settled=invoke(settlement);
+      must(settled.ok&&invoke(settlement).duplicate,'settle after DP '+settled.message);
+      const linked=v2FinanceSnapshot_(ss,'2026-12').cash.filter(c=>c.documents.includes('SO-PILOT-01')&&c.sourceType==='CUSTOMER_PAYMENT');
+      must(linked.reduce((n,c)=>n+c.amount,0)===200000,'DP and settlement linked');
+      const cancel={action:'voidPayment',paymentId:settled.paymentId,requestId:'cancel-settlement',reason:'Fixture'};
+      must(invoke(cancel).ok&&invoke(cancel).duplicate&&v2FinanceSnapshot_(ss,'2026-12').netMovement===before.netMovement,'payment cancellation propagates');
+    }
     const financeAudit=v2OwnerApi({action:'pilotAuditSnapshot'});
     must(financeAudit.ok&&!financeAudit.issues.some(i=>i.module==='Finance'),'finance audit');
     return {ok:true,registeredTabs:pre.checked,invoiceCount:inv.invoices.length,
@@ -689,7 +725,7 @@ function runPadovaFourWorkbookPilot(sourceCode) {
       finishedStock:v2Stock_(ss,v2FindItem_(ss,'TEST-PILLOW')),
       purchasedAmount:bill.total,originalReceivable:inv.invoices.find(x=>x.soNo==='SO-PILOT-01').dueNow,
       supplierOutstanding:supplierPayment.bills.find(x=>x.key===bill.key).outstanding,
-      testCases:['OCC directions, categories, generated payment guards, verified running balances and monthly reconciliation','classified expenses, other outflows, balanced transfers, mixed retries, corrections and voids','catalog category restrictions and inactive historical SO/purchase edits','purchase/receipt','SO and stock','customer DP and Cash Book',
+      testCases:['external cash totals, exception types, refund limits, linked settlement and cancellation','OCC directions, categories, generated payment guards, verified running balances and monthly reconciliation','classified expenses, other outflows, balanced transfers, mixed retries, corrections and voids','catalog category restrictions and inactive historical SO/purchase edits','purchase/receipt','SO and stock','customer DP and Cash Book',
         'auto invoice','expense','supplier A/P payment','idempotent retry',
         'cross-book payment interruption recovery','dispatch/invoice interruption recovery','read-only reconciliation and missing-cash detection','adjustment reason persists and is required for new changes','owner dashboard routing and access restriction','SO dispatch picker filters pending/completed orders and excludes prices','three-stage multi-item partial dispatch, correct remaining stock, final-only invoice, idempotent retries','one SJ with multiple items, interrupted stock write recovery and tamper protection','two multi-item partial SJs trigger invoice only after final delivery','fast SO startup: single catalog read and lightweight payment account list','same-SKU custom-size SO lines, partial shipment, final invoice and combined-stock guard','adding a second size to an existing SO retains the original line']};
   `;
