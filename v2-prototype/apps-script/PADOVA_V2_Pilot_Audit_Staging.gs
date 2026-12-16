@@ -52,8 +52,10 @@ function v2PilotAuditSnapshot_(ss) {
   v2FinanceExpenseRows_(ss).filter(r=>String(r[0])).forEach(r=>{
     counts.expenses++;
     const id=String(r[0]),no=String(r[1]),req=String(r[2]),status=v2Ref_(r[10]);
-    expectCash(req,originalSources.get(id)||'OPERATING_EXPENSE',id,'OUT',r[6],r[7],'Finance',no);
-    if(status==='VOID')expectCash(r[16],'EXPENSE_VOID',id,'IN',r[6],r[7],'Finance',no);
+    const source=originalSources.get(id)||'OPERATING_EXPENSE';
+    const incoming=source==='OTHER_RECEIPT';
+    expectCash(req,source,id,incoming?'IN':'OUT',r[6],r[7],'Finance',no);
+    if(status==='VOID')expectCash(r[16],incoming?'RECEIPT_VOID':'EXPENSE_VOID',id,incoming?'OUT':'IN',r[6],r[7],'Finance',no);
     else if(status!=='ACTIVE')add('ERROR','Finance','EXPENSE_STATUS',no,'Expense has an unrecognized status');
   });
   v2FinanceTransferRows_(ss).filter(r=>String(r[0])).forEach(r=>{
