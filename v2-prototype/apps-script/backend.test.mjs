@@ -33,11 +33,13 @@ const sheets={
  'Dispatches':new Sheet([['Dispatch ID']])
 };
 const workbook={getId:()=>STAGING_ID,getSheetByName:n=>sheets[n],insertSheet:n=>(sheets[n]=new Sheet([]))};
+const allowed=["1aT3odEHq1JDRCnyRlKRdD1Ely8XNm9OCT4v2jRyXLbQ", "1PN5xu-6Km6n52WBHMqSf_pkZcYw9fTnynNItHOunmxw", "1cHlIsBerI65yNYIDV_S4GflMB8TNwBLq1SDsFWb34PY", "1DhAYfNzXDqyuooarunFK7DZP9jNlDYQy6FLWKW7Q5rw"];
 const context={
-  SpreadsheetApp:{openById:id=>{assert.equal(id,STAGING_ID);return workbook;},flush(){}},
+  ScriptApp:{getService:()=>({getUrl:()=> 'https://script.google.com/macros/s/SHADOW_TEST/exec'})},
+  SpreadsheetApp:{openById:id=>{assert.ok(allowed.includes(id));return {...workbook,getId:()=>id};},flush(){}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
   Utilities:{getUuid:()=>crypto.randomUUID(),computeDigest:(_,v)=>[...crypto.createHash('sha256').update(v).digest()].map(b=>b>127?b-256:b),DigestAlgorithm:{SHA_256:'sha256'},formatDate:()=> '2026-11-25',base64Encode:bytes=>Buffer.from(bytes).toString('base64')},
-  PropertiesService:{getScriptProperties:()=>({getProperty:key=>props.get(key),setProperty:(key,value)=>props.set(key,value)})},
+  PropertiesService:{getScriptProperties:()=>({getProperty:key=>props.get(key),setProperty:(key,value)=>props.set(key,value),deleteProperty:key=>props.delete(key)})},
   Session:{getActiveUser:()=>({getEmail:()=> 'padovaindonesia@gmail.com'})},
   HtmlService:{createHtmlOutputFromFile:name=>({name,setTitle(){return this}}),createTemplateFromFile:name=>({name,ownerMode:false,evaluate(){return {name,ownerMode:this.ownerMode,setTitle(){return this}}}}),createHtmlOutput:html=>({getAs(){return {setName(name){this.name=name;return this},getName(){return this.name},getBytes(){return [...Buffer.from(html)]}}}})},
   ContentService:{createTextOutput:s=>({setMimeType(){return {text:s}}}),MimeType:{JSON:'JSON'}},
@@ -61,8 +63,8 @@ assert.equal(context.doGet({parameter:{ui:'invoices'}}).name,'PADOVA_V2_Invoice_
 assert.equal(context.doGet({parameter:{ui:'finance'}}).name,'PADOVA_V2_Finance_Owner_Staging');
 assert.equal(context.doGet({parameter:{ui:'supplier-payments'}}).name,'PADOVA_V2_Supplier_AP_Owner_Staging');
 assert.equal(context.setupPadovaV2Staging(),'Staging tables ready');
-const token='test-secret-device-token';
-props.set('PADOVA_V2_STAGING_DEVICE_SHA256',crypto.createHash('sha256').update(token).digest('hex'));
+const token=crypto.randomBytes(32).toString('hex');
+context.v2ManageStaffDevice({action:'activate',fingerprint:crypto.createHash('sha256').update(token).digest('hex').slice(0,32)});
 assert.equal(context.v2StaffApi({action:'itemLookup',itemCode:'HCSSP01',deviceToken:'incorrect'}).ok,false);
 assert.equal(context.v2StaffApi({action:'itemLookup',itemCode:'HCSSP01',deviceToken:token}).stockAfter,8);
 assert.equal(context.v2StaffApi({action:'stockIn',itemCode:'HCSSP01',qty:1,staffId:'STAFF',requestId:'=formula',deviceToken:token}).ok,false);
@@ -122,19 +124,19 @@ const pending=context.v2OwnerApi(purchaseInput);
 assert.equal(pending.ok,true);
 assert.equal(pending.purchases.find(p=>p.id===pending.purchaseId).status,'PENDING MATCHING');
 assert.equal(pending.purchases.find(p=>p.id===pending.purchaseId).invoiceAmount,6600000);
-assert.equal(context.v2OwnerApi({action:'snapshot'}).items[0].stock,stockBeforePurchase);
+assert.equal(context.v2StaffApi({action:'itemLookup',deviceToken:token,itemCode:'HCSSP01'}).stockAfter,stockBeforePurchase);
 const correctedInvoice=context.v2OwnerApi({...purchaseInput,requestId:'owner-edit-1',purchaseId:pending.purchaseId,invoice:'SUP-888'});
 assert.equal(correctedInvoice.ok,true);
 assert.equal(correctedInvoice.purchases.find(p=>p.id===pending.purchaseId).status,'MATCHED');
 assert.equal(correctedInvoice.purchases.find(p=>p.id===pending.purchaseId).matchedQty,20);
 assert.equal(correctedInvoice.receipts.find(r=>r.id===receiptId).availableQty,0);
 assert.equal(sheets['Purchase Receipt Links'].rows.length,2);
-assert.equal(context.v2OwnerApi({action:'snapshot'}).items[0].stock,stockBeforePurchase);
+assert.equal(context.v2StaffApi({action:'itemLookup',deviceToken:token,itemCode:'HCSSP01'}).stockAfter,stockBeforePurchase);
 const part=context.v2OwnerApi({...purchaseInput,requestId:'owner-edit-2',purchaseId:pending.purchaseId,invoice:'SUP-888',stockQty:15});
 assert.equal(part.ok,true);
 assert.equal(part.purchases.find(p=>p.id===pending.purchaseId).status,'PARTIALLY MATCHED');
 assert.equal(part.receipts.find(r=>r.id===receiptId).availableQty,5);
-assert.equal(context.v2OwnerApi({action:'snapshot'}).items[0].stock,stockBeforePurchase);
+assert.equal(context.v2StaffApi({action:'itemLookup',deviceToken:token,itemCode:'HCSSP01'}).stockAfter,stockBeforePurchase);
 const manual=context.v2OwnerApi({...purchaseInput,requestId:'owner-edit-3',purchaseId:pending.purchaseId,invoice:'MANUALLY-CORRECTED',stockQty:20,manualOverride:true,receiptIds:[receiptId]});
 assert.equal(manual.ok,true);
 assert.equal(manual.purchases.find(p=>p.id===pending.purchaseId).status,'MATCHED');
@@ -237,7 +239,7 @@ assert.equal(sheets['Purchasing'].rows.length,purchaseCount);
 // SO lifecycle: prices stay private; Pending creates no reservation or stock
 // movement; Confirmed reserves; cancelled releases; issued numbers are fixed.
 const stockCountBeforeSO=sheets['Stock Movements'].rows.length;
-const soInput={action:'saveSO',requestId:'so-create-1',soNo:'SO-V2-004',customer:'DEMO CUSTOMER D',orderDate:'2026-11-25',status:'Pending',paymentTerms:'DP',shipping:20000,other:0,notes:'Testing',items:[{itemCode:'TEST-PILLOW',qty:2,price:100000,adjustment:-5000,notes:'Classic'}]};
+const soInput={action:'saveSO',requestId:'so-create-1',soNo:'SO-V2-004',customer:'DEMO CUSTOMER D',orderDate:'2026-11-25',status:'Pending',paymentTerms:'DP',shipping:20000,other:0,notes:'Testing',items:[{itemCode:'TEST-PILLOW',qty:2,price:100000,adjustment:-5000,adjustmentReason:'Fixture discount',notes:'Classic'}]};
 const soCreate=context.v2OwnerApi(soInput);
 assert.equal(soCreate.ok,true,soCreate.message);
 assert.equal(soCreate.grandTotal,215000);
@@ -250,7 +252,7 @@ assert.equal(sheets['Sales Orders'].rows.length,5);
 assert.equal(sheets['SO Changes'].rows.length,2);
 assert.equal(sheets['Stock Movements'].rows.length,stockCountBeforeSO);
 assert.equal(context.v2StaffApi({action:'dispatchLookup',soNo:'SO-V2-004',deviceToken:token}).items[0].reserved,7);
-const soConfirm=context.v2OwnerApi({...soInput,requestId:'so-edit-1',soId:created.id,expectedRevision:1,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:3,price:120000,adjustment:10000,notes:'Extra'}]});
+const soConfirm=context.v2OwnerApi({...soInput,requestId:'so-edit-1',soId:created.id,expectedRevision:1,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:3,price:120000,adjustment:10000,adjustmentReason:'Extra',notes:'Extra'}]});
 assert.equal(soConfirm.ok,true,soConfirm.message);
 assert.equal(soConfirm.orders.find(o=>o.id===created.id).grandTotal,390000);
 assert.equal(context.v2StaffApi({action:'dispatchLookup',soNo:'SO-V2-004',deviceToken:token}).items[0].reserved,10);
@@ -266,7 +268,7 @@ otherLine[8]='REMOVED';
 assert.equal(context.v2OwnerApi({action:'dispatchSnapshot'}).availability.find(a=>a.itemCode==='TEST-PILLOW').reserved,activeConfirmed-4);
 otherLine[8]='ACTIVE';
 assert.match(context.v2OwnerApi({...soInput,requestId:'so-cancel-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Cancelled'}).message,/Cannot cancel/);
-assert.match(context.v2OwnerApi({...soInput,requestId:'so-reduce-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:2,price:10000,adjustment:0}]}).message,/already dispatched/);
+assert.match(context.v2OwnerApi({...soInput,requestId:'so-reduce-dispatched',soId:'SO-TEST-001',soNo:'SO-V2-001',expectedRevision:0,status:'Confirmed',items:[{itemCode:'TEST-PILLOW',qty:2,price:10000,adjustment:0}]}).message,/already[ -]dispatched/);
 assert.equal(sheets['Goods Receipts'].rows.length,receiptCount);
 assert.equal(sheets['Purchasing'].rows.length,purchaseCount);
 console.log('PASS: receipts, purchasing, production, dispatch, SO lifecycle, idempotency, reservations, and no double stock');
@@ -387,7 +389,7 @@ assert.equal(invoiceState.invoices.find(i=>i.soNo==='SO-INV-101').paidNow,190000
 assert.equal(invoiceState.invoices.find(i=>i.soNo==='SO-INV-101').dueNow,70000);
 // Owner can still amend operational SO; original issued invoice is never
 // overwritten and the divergence is flagged for an explicit later correction.
-const changedSO=context.v2OwnerApi({action:'saveSO',requestId:'inv-so-change',soId:'SO-INV-A',soNo:'SO-INV-101',expectedRevision:1,customer:'INVOICE DEMO',orderDate:'2026-11-25',status:'Confirmed',shipping:25000,other:0,paymentTerms:'DP',notes:'Owner amended post-invoice',items:[{itemCode:'TEST-PILLOW',qty:2,price:125000,adjustment:-5000}]});
+const changedSO=context.v2OwnerApi({action:'saveSO',requestId:'inv-so-change',soId:'SO-INV-A',soNo:'SO-INV-101',expectedRevision:1,customer:'INVOICE DEMO',orderDate:'2026-11-25',status:'Confirmed',shipping:25000,other:0,paymentTerms:'DP',notes:'Owner amended post-invoice',items:[{itemCode:'TEST-PILLOW',qty:2,price:125000,adjustment:-5000,adjustmentReason:'Fixture discount'}]});
 assert.equal(changedSO.ok,true,changedSO.message);
 const flagged=context.v2OwnerApi({action:'invoiceSnapshot'}).invoices.find(i=>i.soNo==='SO-INV-101');
 assert.equal(flagged.requiresReview,true);
@@ -425,7 +427,7 @@ assert.equal(context.v2OwnerApi({...expenseInput,requestId:'expense-test-bad',sp
 const correctedCategories=context.v2OwnerApi({action:'reclassifyExpense',requestId:'expense-cat-001',expenseId,expectedRevision:1,splits:[{category:'UTILITIES',amount:150000}],reason:'Fix fictional test classification',period:'2026-11'});
 assert.equal(correctedCategories.ok,true,correctedCategories.message);
 assert.equal(correctedCategories.byCategory.find(c=>c.code==='UTILITIES').total,150000);
-assert.equal(correctedCategories.byCategory.find(c=>c.code==='OTHER').total,0);
+assert.equal(correctedCategories.byCategory.find(c=>c.code==='OTHER')?.total??0,0);
 assert.equal(sheets['Cash Book'].rows.length,beforeExpenseCash+1);
 assert.equal(context.v2OwnerApi({action:'reclassifyExpense',requestId:'expense-cat-001',expenseId,expectedRevision:1,splits:[{category:'UTILITIES',amount:150000}],reason:'Fix fictional test classification',period:'2026-11'}).duplicate,true);
 assert.equal(context.v2OwnerApi({action:'reclassifyExpense',requestId:'expense-cat-001',expenseId,expectedRevision:1,splits:[{category:'OTHER',amount:150000}],reason:'Fix fictional test classification',period:'2026-11'}).ok,false);
@@ -454,7 +456,7 @@ assert.equal(context.v2OwnerApi(transferInput).transfers.find(t=>t.id==='TRF-tra
 const voidExpense=context.v2OwnerApi({action:'voidExpense',requestId:'expense-void-001',expenseId,reason:'Fictional bookkeeping reversal',period:'2026-11'});
 assert.equal(voidExpense.ok,true,voidExpense.message);
 assert.equal(voidExpense.operatingExpenses,0);
-assert.equal(voidExpense.byCategory.find(c=>c.code==='UTILITIES').total,0);
+assert.equal(voidExpense.byCategory.find(c=>c.code==='UTILITIES')?.total??0,0);
 assert.equal(sheets['Cash Book'].rows.length,beforeTransferCash+5);
 assert.equal(context.v2OwnerApi({action:'voidExpense',requestId:'expense-void-001',expenseId,reason:'Fictional bookkeeping reversal',period:'2026-11'}).duplicate,true);
 assert.equal(context.v2OwnerApi({action:'voidExpense',requestId:'expense-void-other',expenseId,reason:'Incorrect second void',period:'2026-11'}).ok,false);
@@ -548,3 +550,10 @@ const supplierUi=fs.readFileSync(new URL('./PADOVA_V2_Supplier_AP_Owner_Staging.
 assert.ok(supplierUi.includes('Supplier Payments & A/P'));
 new vm.Script(supplierUi.match(/<script>([\s\S]*?)<\/script>/)[1]);
 console.log('PASS: purchase-derived supplier A/P, six-month due dates, partial and multi-payment safeguards, reallocation, void, idempotency, staff privacy, and supplier UI syntax');
+
+assert.equal(context.v2StaffApi({deviceToken:token,action:'deviceStatus'}).ok,true);
+assert.equal(context.v2ManageStaffDevice({action:'revoke'}).active,false);
+for(const action of ['deviceStatus','stockIn','stockOut','dispatchBatchConfirm','itemLookup'])
+ assert.equal(context.v2StaffApi({deviceToken:token,action,itemCode:'HCSSP01',qty:1,staffId:'STAFF',requestId:'after-revoke'}).ok,false);
+assert.throws(()=>context.v2Date_('2027-02-31'));
+assert.equal(context.v2Date_('2028-02-29'),'2028-02-29');

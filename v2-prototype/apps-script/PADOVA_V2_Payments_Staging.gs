@@ -34,16 +34,19 @@ function v2PayRows_(ss){return v2Rows_(v2Sheet_(ss,'Payments'),21)}
 function v2PayAllocationRows_(ss){return v2Rows_(v2Sheet_(ss,'Payment Allocations'),7)}
 function v2PayAllocations_(ss,id,revision){return v2PayAllocationRows_(ss).filter(r=>String(r[1])===id&&Number(r[5])===revision).map(r=>({soId:String(r[2]),soNo:String(r[3]),amount:Number(r[4])||0}))}
 function v2PayActive_(ss){
-  return v2PayRows_(ss).filter(r=>v2Ref_(r[11])==='ACTIVE').map(r=>({id:String(r[0]),amount:Number(r[5])||0,allocations:v2PayAllocations_(ss,String(r[0]),Number(r[12])||1)}));
+  const rows=v2PayAllocationRows_(ss);
+  return v2PayRows_(ss).filter(r=>v2Ref_(r[11])==='ACTIVE').map(r=>({id:String(r[0]),amount:Number(r[5])||0,
+    allocations:rows.filter(a=>String(a[1])===String(r[0])&&Number(a[5])===(Number(r[12])||1)).map(a=>({soId:String(a[2]),soNo:String(a[3]),amount:Number(a[4])||0}))}));
 }
 function v2PaySOAvailable_(ss,excludePayId){
   const orders=v2SOSnapshot_(ss).orders;
+  const issuedByOrder=new Map(v2InvoiceRows_(ss).map(r=>[String(r[2]),r]));
   const booked=new Map();
   v2PayActive_(ss).filter(p=>p.id!==excludePayId).forEach(p=>p.allocations.forEach(a=>booked.set(a.soId,(booked.get(a.soId)||0)+a.amount)));
   return orders.map(o=>{
     // Once billed, use the frozen invoice amount as the financial reference,
     // even if the operational SO is later amended for review.
-    const issued=v2InvoiceForSO_(ss,o.id);
+    const issued=issuedByOrder.get(String(o.id));
     const frozen=issued?JSON.parse(String(issued[9]||'{}')):null;
     const total=frozen?Number(frozen.grandTotal)||0:o.grandTotal;
     return {id:o.id,no:o.no,customer:frozen?.customer||o.customer,status:o.status,total,paid:booked.get(o.id)||0,due:total-(booked.get(o.id)||0)};
@@ -100,7 +103,7 @@ function v2PaymentSnapshot_(ss){
   v2Rows_(v2Sheet_(ss,'Cash Book'),12).filter(r=>v2Ref_(r[10])==='POSTED').forEach(r=>{if(net.has(String(r[3])))net.set(String(r[3]),net.get(String(r[3]))+(v2Ref_(r[4])==='IN'?1:-1)*Number(r[5]||0))});
   return {accounts:accounts.map(a=>({...a,recordedNet:net.get(a.id)||0})),orders,payments};
 }
-function v2ReceivePayment_(body){return v2Lock_(function(ss){
+function v2ReceivePayment_(body){return v2Lock_(body,function(ss){
   const req=v2ValidRequest_(body.requestId),customer=v2SafeText_(body.customer,120),date=v2Date_(body.paymentDate),amount=v2PayAmount_(body.amount,'payment amount');
   const accountId=String(body.accountId||''),method=v2Ref_(body.method),reference=v2SafeText_(body.reference,120),type=v2Ref_(body.paymentType||'OTHER'),notes=v2SafeText_(body.notes,200),override=body.override===true,reason=v2SafeText_(body.overrideReason,200);
   if(!customer||!v2PayAccounts_(ss).some(a=>a.id===accountId))throw Error('Customer and active receiving account required');
@@ -113,16 +116,24 @@ function v2ReceivePayment_(body){return v2Lock_(function(ss){
     const id=String(existing[0]),plan=JSON.parse(String(existing[20]||'[]'));
     v2PayEnsureAllocations_(ss,id,1,plan);
     v2PayCash_(ss,req,date,accountId,'IN',amount,'CUSTOMER_PAYMENT',id,customer,reference,'Payment received');
+    if(!v2Rows_(v2Sheet_(ss,'Payment Changes'),9).some(r=>r[1]===req))
+      v2Sheet_(ss,'Payment Changes').appendRow([v2Id_('PCH'),req,new Date(),id,'RECEIVE','',JSON.stringify({receiptNo:existing[1],customer,amount,accountId,plan}),'','OWNER']);
     return Object.assign({ok:true,duplicate:true,paymentId:id,receiptNo:String(existing[1])},v2PaymentSnapshot_(ss));
   }
   const plan=v2PayResolved_(ss,customer,input,amount,'',override,reason),id='PAY-'+req,receiptNo=v2PayNewReceiptNo_(ss);
-  sheet.appendRow([id,receiptNo,req,date,customer,amount,accountId,method,reference,type,notes,'ACTIVE',1,new Date(),'OWNER',fingerprint,'','','','',JSON.stringify(plan)]);
+  if(v2Rows_(v2Sheet_(ss,'Cash Book'),12).some(c=>c[1]===req))throw Error('Cash request ID conflict');
+  return v2Prepare_(ss,body,{kind:'receipt',id,receiptNo,req,date,customer,amount,accountId,method,reference,type,notes,fingerprint,plan});
+})}
+function v2PostReceipt_(ss,p){
+  const {id,receiptNo,req,date,customer,amount,accountId,method,reference,type,notes,fingerprint,plan}=p;
+  const sheet=v2Sheet_(ss,'Payments'),duplicate=v2PayRows_(ss).some(r=>r[0]===id);
+  if(!duplicate)sheet.appendRow([id,receiptNo,req,date,customer,amount,accountId,method,reference,type,notes,'ACTIVE',1,new Date(),'OWNER',fingerprint,'','','','',JSON.stringify(plan)]);
   v2PayEnsureAllocations_(ss,id,1,plan);
   v2PayCash_(ss,req,date,accountId,'IN',amount,'CUSTOMER_PAYMENT',id,customer,reference,'Payment received');
-  v2Sheet_(ss,'Payment Changes').appendRow([v2Id_('PCH'),req,new Date(),id,'RECEIVE','',JSON.stringify({receiptNo,customer,amount,accountId,plan}),'','OWNER']);
-  return Object.assign({ok:true,paymentId:id,receiptNo,duplicate:false},v2PaymentSnapshot_(ss));
-})}
-function v2ReallocatePayment_(body){return v2Lock_(function(ss){
+  if(!v2Rows_(v2Sheet_(ss,'Payment Changes'),9).some(r=>r[1]===req))v2Sheet_(ss,'Payment Changes').appendRow([v2Id_('PCH'),req,new Date(),id,'RECEIVE','',JSON.stringify({receiptNo,customer,amount,accountId,plan}),'','OWNER']);
+  return Object.assign({ok:true,paymentId:id,receiptNo,duplicate},v2PaymentSnapshot_(ss));
+}
+function v2ReallocatePayment_(body){return v2Lock_(body,function(ss){
   const req=v2ValidRequest_(body.requestId),id=String(body.paymentId||''),reason=v2SafeText_(body.reason,200);
   if(!id||!reason)throw Error('Choose a payment and explain the allocation correction');
   const sheet=v2Sheet_(ss,'Payments'),rows=v2PayRows_(ss),index=rows.findIndex(r=>String(r[0])===id);
@@ -144,25 +155,7 @@ function v2ReallocatePayment_(body){return v2Lock_(function(ss){
   if(!v2Rows_(v2Sheet_(ss,'Payment Changes'),9).some(r=>String(r[1])===req))v2Sheet_(ss,'Payment Changes').appendRow([v2Id_('PCH'),req,new Date(),id,'REALLOCATE',JSON.stringify(previous),JSON.stringify(plan),reason,'OWNER']);
   return Object.assign({ok:true,duplicate:false},v2PaymentSnapshot_(ss));
 })}
-function v2VoidPayment_(body){return v2Lock_(function(ss){
-  const req=v2ValidRequest_(body.requestId),id=String(body.paymentId||''),reason=v2SafeText_(body.reason,200);
-  if(!reason)throw Error('Owner correction reason required');
-  const sheet=v2Sheet_(ss,'Payments'),rows=v2PayRows_(ss),index=rows.findIndex(r=>String(r[0])===id);
-  if(index<0)throw Error('Payment not found');
-  const row=rows[index];
-  if(v2Ref_(row[11])==='VOID'){
-    if(String(row[16])!==req)throw Error('Payment already voided');
-    return Object.assign({ok:true,duplicate:true},v2PaymentSnapshot_(ss));
-  }
-  if(v2Ref_(row[11])!=='ACTIVE')throw Error('Payment not active');
-  // A bookkeeping void offsets the recorded receipt; a physical customer
-  // refund is a separate future cash-out workflow, not implied here.
-  v2PayCash_(ss,req,row[3],String(row[6]),'OUT',Number(row[5]),'PAYMENT_VOID',id,String(row[4]),String(row[8]),'Bookkeeping correction: '+reason);
-  sheet.getRange(index+2,12).setValue('VOID');
-  sheet.getRange(index+2,17,1,2).setValues([[req,reason]]);
-  if(!v2Rows_(v2Sheet_(ss,'Payment Changes'),9).some(r=>String(r[1])===req))v2Sheet_(ss,'Payment Changes').appendRow([v2Id_('PCH'),req,new Date(),id,'VOID',JSON.stringify({status:'ACTIVE',amount:Number(row[5])}),JSON.stringify({status:'VOID'}),reason,'OWNER']);
-  return Object.assign({ok:true,duplicate:false},v2PaymentSnapshot_(ss));
-})}
+function v2VoidPayment_(body){return v2Lock_(body,ss=>v2StartVoid_(ss,body,false))}
 function v2PayEsc_(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function v2PaymentAcknowledgementPdf_(body){
   const pay=v2PaymentSnapshot_(v2Open_()).payments.find(p=>p.id===String(body.paymentId||''));
@@ -179,3 +172,4 @@ function v2PaymentAcknowledgementPdf_(body){
   const blob=HtmlService.createHtmlOutput(markup).getAs('application/pdf').setName('PADOVA-'+pay.receiptNo+'.pdf');
   return {ok:true,fileName:blob.getName(),base64:Utilities.base64Encode(blob.getBytes())};
 }
+

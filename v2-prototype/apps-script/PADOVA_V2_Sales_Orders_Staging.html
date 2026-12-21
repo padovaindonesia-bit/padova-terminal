@@ -38,7 +38,7 @@
     @media(max-width:390px){.three{grid-template-columns:1fr}.actions{flex-direction:column}}
   </style>
 </head>
-<body>
+<body><div style="padding:6px 16px;background:#fff3ce;color:#453508;font:700 13px system-ui">PADOVA · SHADOW FIELD TEST / NOT LIVE</div>
 <nav aria-label="PADOVA V2 pilot navigation" style="box-sizing:border-box;background:#e6eff1;border-bottom:1px solid #ccdee3;padding:9px 18px;min-height:40px;font:600 13px system-ui,-apple-system,Segoe UI,sans-serif"><a target="_top" href="<?= shadowHomeUrl ?>" style="color:#184d60;text-decoration:none;display:inline-block;padding:4px 0">← PADOVA V2 Home</a></nav>
   <header><div class="head"><div><h1>PADOVA V2 · Sales Orders</h1><div class="sub">Owner only · order commitment, not invoice</div></div><span class="tag">TEST ONLY</span></div></header>
   <main>
@@ -161,7 +161,7 @@
       for(const id of ['customer','notes','depositAmount','depositReference'])$(id).value='';
       $('soNo').value=state.suggestedNo||'';$('soNo').disabled=false;
       $('status').value='Pending';
-      const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+      const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
       $('orderDate').value=today;$('depositDate').value=today;$('depositAccount').value='';$('depositMethod').value='BANK TRANSFER';
       $('shipping').value=0;$('other').value=0;$('paymentTerms').value='';
       $('depositArea').classList.remove('hidden');
@@ -341,5 +341,3 @@
   </script>
 </body>
 </html>
-
-

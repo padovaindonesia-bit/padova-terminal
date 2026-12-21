@@ -66,6 +66,11 @@ function v2InvoiceSnapshot_(ss){
     paymentMap.set(a.soId,list);
   }));
   const invoices=v2InvoiceRows_(ss).map(row=>v2InvoiceDataFromRow_(ss,row,map,paymentMap)).reverse();
+  const deliveries=v2AllDispatchStats_(ss).dispatches;
+  for(const inv of invoices){
+    inv.originalDeliveryReferences=inv.deliveryReferences;
+    inv.deliveryReferences=[...new Set(deliveries.filter(d=>d.soId===inv.soId&&d.net>0).map(d=>d.sjNo))];
+  }
   const bySO=new Set(invoices.map(i=>i.soId));
   return {suggestedInvoiceNo:v2InvoiceNo_(ss),invoices,orders:orders.map(o=>{
     const delivery=v2InvoiceDelivery_(o);
@@ -123,7 +128,7 @@ function v2InvoiceIssueInternal_(ss,body,auto){
   v2InvoiceEnsureEvent_(ss,id,requestId,mode,reason);
   return {invoiceId:id,invoiceNo:no,duplicate:false};
 }
-function v2IssueInvoice_(body){return v2Lock_(ss=>{
+function v2IssueInvoice_(body){return v2Lock_(body,ss=>{
   const result=v2InvoiceIssueInternal_(ss,body,false);
   return Object.assign({ok:true},result,v2InvoiceSnapshot_(ss));
 })}
@@ -162,3 +167,4 @@ function v2InvoicePdf_(body){
   const blob=HtmlService.createHtmlOutput(html).getAs('application/pdf').setName('PADOVA-'+record.invoiceNo+'.pdf');
   return {ok:true,fileName:blob.getName(),base64:Utilities.base64Encode(blob.getBytes())};
 }
+

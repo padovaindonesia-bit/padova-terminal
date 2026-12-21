@@ -14,7 +14,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #d9f0e7;border-color:#
 details{margin:14px 0}summary{cursor:pointer;font-weight:600}.cash small{display:block;overflow-wrap:anywhere}.tabs button{flex:1}#addSplit{margin-top:12px}#splits:empty{display:none}#otherTab{font-size:13px;background:transparent;border:0;text-decoration:underline;margin-bottom:8px}
 #otherTab.active{color:#165940;background:#e4f3eb}
 #filters{margin:10px 0}.cash{overflow-wrap:anywhere}.cash button{margin:6px 6px 0 0}
-</style></head><body>
+</style></head><body><div style="padding:6px 16px;background:#fff3ce;color:#453508;font:700 13px system-ui">PADOVA · SHADOW FIELD TEST / NOT LIVE</div>
 <nav aria-label="PADOVA V2 pilot navigation" style="box-sizing:border-box;background:#e6eff1;border-bottom:1px solid #ccdee3;padding:9px 18px;min-height:40px;font:600 13px system-ui,-apple-system,Segoe UI,sans-serif"><a target="_top" href="<?= shadowHomeUrl ?>" style="color:#184d60;text-decoration:none;display:inline-block;padding:4px 0">← PADOVA V2 Home</a></nav>
 <header><div class="head"><h1>PADOVA V2 · Cash Book</h1><span class="badge">SHADOW</span></div></header>
 <main>
@@ -59,7 +59,7 @@ details{margin:14px 0}summary{cursor:pointer;font-weight:600}.cash small{display
   <div id="cashHistory" class="card"></div>
 </section><aside>
   <div class="card"><div class="row"><h2>Monthly Overview</h2><input id="period" type="month" style="max-width:155px"></div><div class="three"><div class="metric"><span>Money In</span><b id="periodIn"></b></div><div class="metric"><span>Money Out</span><b id="periodOut"></b></div><div class="metric"><span>Net cash movement</span><b id="periodNet"></b></div></div>
-    <p class="hint">Consolidated totals exclude transfers, voids and reversals.</p>
+    <p class="hint">External receipts and payments exclude transfers. <span id="adjustmentText"></span></p>
     <div class="sum big"><span>Total expenses</span><b id="totalExpenses"></b></div>
     <details><summary>Monthly breakdown</summary>
     <div class="sum"><span>Operating expenses</span><b id="operatingTotal"></b></div>
@@ -153,7 +153,7 @@ function drawAccounts(){
   ['expenseAccount','fromAccount','toAccount'].forEach(id=>fillOptions($(id),state.accounts,'Choose account / cash'));const root=$('accounts');root.replaceChildren();state.accounts.forEach(a=>{const el=document.createElement('div');el.className='meter';el.innerHTML='<div><b>'+esc(a.name)+'</b><small>Month IN '+money(a.periodIn)+' · OUT '+money(a.periodOut)+'</small></div><b>'+money(a.periodIn-a.periodOut)+'</b>';root.appendChild(el)})}
 function drawSummary(){
   for(const key of ['capitalContributions','loanReceipts','otherIncome','refundTotal','nonOperatingExpenses','totalExpenses','otherOutflows','transferTotal','otherReceipts','supplierPayments','customerPayments','capitalExpenditure'])$(key).textContent=money(state[key]);
-  $('periodIn').textContent=money(state.periodIn);$('periodOut').textContent=money(state.periodOut);$('periodNet').textContent=money(state.netMovement);$('operatingTotal').textContent=money(state.operatingExpenses);const root=$('categoriesSummary');root.replaceChildren();state.byCategory.filter(c=>['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(c.type)).forEach(c=>{const el=document.createElement('div');el.className='meter';el.innerHTML='<span>'+esc(c.name)+'</span><b>'+money(c.total)+'</b>';root.appendChild(el)})}
+  $('adjustmentText').textContent='Prior-period adjustments included in net movement '+money(state.adjustmentNet||0);$('periodIn').textContent=money(state.periodIn);$('periodOut').textContent=money(state.periodOut);$('periodNet').textContent=money(state.netMovement);$('operatingTotal').textContent=money(state.operatingExpenses);const root=$('categoriesSummary');root.replaceChildren();state.byCategory.filter(c=>['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(c.type)).forEach(c=>{const el=document.createElement('div');el.className='meter';el.innerHTML='<span>'+esc(c.name)+'</span><b>'+money(c.total)+'</b>';root.appendChild(el)})}
 function drawHistory(){
   fillOptions($('filterAccount'),state.accounts,'All accounts');
   const options=values=>[...new Set(values)].sort().map(name=>({id:name,name}));

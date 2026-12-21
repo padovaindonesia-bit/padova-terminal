@@ -97,7 +97,7 @@ function v2SupplierSnapshot_(ss){
     supplierCredits:payments.filter(p=>p.status==='ACTIVE').reduce((n,p)=>n+p.unallocated,0)+known.reduce((n,b)=>n+b.overallocated,0),
     apFullyVerified:incomplete.length===0};
 }
-function v2SupplierPay_(body){return v2Lock_(ss=>{
+function v2SupplierPay_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),date=v2Date_(body.paymentDate),supplier=v2SafeText_(body.supplier,120),amount=v2PayAmount_(body.amount,'supplier payment'),account=String(body.accountId||''),method=v2Ref_(body.method),reference=v2SafeText_(body.reference,120),notes=v2SafeText_(body.notes,200),override=body.override===true,reason=v2SafeText_(body.overrideReason,200);
   if(!supplier||!v2PayAccounts_(ss).some(a=>a.id===account))throw Error('Choose supplier and active cash/bank account');
   if(!['CASH','BANK TRANSFER','OTHER'].includes(method))throw Error('Choose a payment method');
@@ -114,7 +114,7 @@ function v2SupplierPay_(body){return v2Lock_(ss=>{
   v2SupplierEvent_(ss,req,id,'PAY',null,{no,supplier,amount,account,plan},'');
   return Object.assign({ok:true,duplicate:!!prior,paymentId:id,paymentNo:no},v2SupplierSnapshot_(ss));
 })}
-function v2SupplierReallocate_(body){return v2Lock_(ss=>{
+function v2SupplierReallocate_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),id=String(body.paymentId||''),reason=v2SafeText_(body.reason,200);
   if(!reason)throw Error('Explain allocation correction');
   const sh=v2Sheet_(ss,'Supplier Payments'),rows=v2SupplierPaymentRows_(ss),i=rows.findIndex(r=>String(r[0])===id),r=rows[i];
@@ -141,21 +141,10 @@ function v2SupplierReallocate_(body){return v2Lock_(ss=>{
   sh.getRange(i+2,19,1,2).setValues([[req,hash]]);
   return Object.assign({ok:true,duplicate:false},v2SupplierSnapshot_(ss));
 })}
-function v2SupplierVoid_(body){return v2Lock_(ss=>{
-  const req=v2ValidRequest_(body.requestId),id=String(body.paymentId||''),reason=v2SafeText_(body.reason,200);
-  if(!reason)throw Error('Explain bookkeeping reversal');
-  const sh=v2Sheet_(ss,'Supplier Payments'),rows=v2SupplierPaymentRows_(ss),i=rows.findIndex(r=>String(r[0])===id),r=rows[i];
-  if(!r)throw Error('Supplier payment not found');
-  if(v2Ref_(r[10])==='VOID'&&String(r[16])!==req)throw Error('Already voided');
-  if(!['ACTIVE','VOID'].includes(v2Ref_(r[10])))throw Error('Invalid supplier payment status');
-  const already=v2Rows_(v2Sheet_(ss,'Cash Book'),12).some(c=>String(c[1])===req);
-  v2PayCash_(ss,req,v2FinanceDate_(r[3]),String(r[6]),'IN',Number(r[5]),'SUPPLIER_PAYMENT_VOID',id,String(r[4]),String(r[8]),'Bookkeeping reversal: '+reason);
-  sh.getRange(i+2,11).setValue('VOID');sh.getRange(i+2,17,1,2).setValues([[req,reason]]);
-  v2SupplierEvent_(ss,req,id,'VOID',{status:'ACTIVE'},{status:'VOID'},reason);
-  return Object.assign({ok:true,duplicate:already},v2SupplierSnapshot_(ss));
-})}
-function v2SupplierDue_(body){return v2Lock_(ss=>{
+function v2SupplierVoid_(body){return v2Lock_(body,ss=>v2StartVoid_(ss,body,true))}
+function v2SupplierDue_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),key=String(body.key||''),due=String(body.dueDate||'').trim(),note=v2SafeText_(body.note,200),reason=v2SafeText_(body.reason,200);
+  if(due)v2Date_(due);
   if(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due))throw Error('Enter valid YYYY-MM-DD due date');
   if(!reason)throw Error('Reason for due-date entry/change required');
   const bill=v2SupplierBills_(ss).find(b=>b.key===key);if(!bill)throw Error('Supplier invoice not found');
@@ -177,3 +166,4 @@ function v2SupplierValidatePurchaseEdit_(ss,oldPurchase,newSupplier,newInvoice,n
   if(target&&target.paid>0&&(newAmount===''||newAmount===null||newAmount===undefined))throw Error('Cannot remove purchase costs while supplier payments are allocated');
   if(target&&target.paid>0&&other+Number(newAmount)<target.paid)throw Error('Purchase total would be less than payments already allocated; correct supplier payments first.');
 }
+

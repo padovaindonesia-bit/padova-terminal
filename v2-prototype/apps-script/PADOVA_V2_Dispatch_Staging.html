@@ -32,7 +32,7 @@
     @media(max-width:420px){main{padding:10px}.card{padding:14px}h1{font-size:20px}.row>button{white-space:nowrap}}
   </style>
 </head>
-<body>
+<body><div style="padding:6px 16px;background:#fff3ce;color:#453508;font:700 13px system-ui">PADOVA · SHADOW FIELD TEST / NOT LIVE</div>
 <? if (ownerMode) { ?><nav aria-label="PADOVA V2 pilot navigation" style="box-sizing:border-box;background:#e6eff1;border-bottom:1px solid #ccdee3;padding:9px 18px;min-height:40px;font:600 13px system-ui,-apple-system,Segoe UI,sans-serif"><a target="_top" href="<?= shadowHomeUrl ?>" style="color:#184d60;text-decoration:none;display:inline-block;padding:4px 0">← PADOVA V2 Home</a></nav><? } ?>
 <input id="ownerMode" type="hidden" value="<?= ownerMode ?>">
 <header><div class="inner"><span class="chip">TEST ONLY — BUKAN LIVE</span><h1>PADOVA V2 · Pengiriman</h1><p>Surat Jalan manual · stok berkurang saat barang keluar fisik</p></div></header>
@@ -71,11 +71,16 @@
     <div class="scroll"><table><thead><tr><th>Barang</th><th>Fisik</th><th>Reservasi</th><th>Available</th></tr></thead><tbody id="availabilityRows"></tbody></table></div>
     <label for="correctionDispatch">Catatan pengiriman yang perlu dikoreksi</label>
     <select id="correctionDispatch"><option value="">Pilih Surat Jalan / barang</option></select>
-    <label for="correctionQty">Jumlah yang dikembalikan ke stok</label>
-    <input id="correctionQty" type="number" inputmode="numeric" min="1" step="1" placeholder="Jumlah koreksi">
+    <p class="muted">Nomor dan tanggal berlaku untuk seluruh Surat Jalan. Jumlah, catatan dan bukti hanya untuk baris terpilih. Perubahan jumlah menyesuaikan stok sebesar selisihnya.</p>
+    <label for="paper">Nomor SJ / invoice fisik</label><input id="paper">
+    <label for="sentDate">Tanggal pengiriman</label><input type="date" id="sentDate">
+    <label for="correctionQty">Jumlah yang benar (total baris ini)</label>
+    <input id="correctionQty" type="number" inputmode="numeric" min="0" step="1">
+    <label for="editNotes">Catatan</label><input id="editNotes">
+    <label for="editProof">Bukti (Google Drive)</label><input id="editProof">
     <label for="correctionReason">Alasan koreksi</label>
     <input id="correctionReason" autocomplete="off" placeholder="Contoh: salah input kuantitas">
-    <div class="actions"><button class="warn" id="correct" type="button">SIMPAN KOREKSI</button></div>
+    <div class="actions"><button class="warn" id="correct" type="button">SIMPAN KOREKSI</button><button type="button" id="cancelSJ">Batalkan seluruh SJ</button></div>
     <div id="correctionPending" class="pending"><p class="muted">Hasil koreksi belum pasti. Tekan retry dengan ID yang sama—jangan buat koreksi baru.</p><button id="retryCorrection" type="button">COBA LAGI KOREKSI</button></div>
     <div id="correctionStatus" class="status" aria-live="polite"></div>
   </section>
@@ -93,8 +98,9 @@
   function makeOption(value,txt){const op=document.createElement('option');op.value=value;op.textContent=txt;return op}
   function clearOptions(el,label){el.replaceChildren(makeOption('',label))}
   function enabled(){return OWNER_MODE||Boolean(deviceToken)}
-  function blocked(){return busy||Boolean(pending)}
+  function blocked(){return busy||Boolean(pending)||Boolean(correctionPending)}
   function renderLock(){
+    showCorrectionPending();
     for(const id of ['staffId','soFilter','sjNo','evidence','override'])$(id).disabled=blocked()||(id==='soFilter'&&!enabled());
     $('soNo').disabled=blocked()||!enabled()||!choicesLoaded||!soChoices.length;
     $('refreshSO').disabled=blocked()||!enabled();$('confirmDispatch').disabled=blocked()||!so;
@@ -112,7 +118,8 @@
   }
   function showCorrectionPending(){
     $('correctionPending').style.display=OWNER_MODE&&correctionPending?'block':'none';
-    $('correct').disabled=busy||Boolean(correctionPending);
+    $('cancelSJ').disabled=$('correct').disabled=blocked()||!ownerData||!$('correctionDispatch').value;
+    for(const key of ['correctionDispatch','paper','sentDate','correctionQty','editNotes','editProof','correctionReason','refreshOwner'])$(key).disabled=blocked();
     $('retryCorrection').disabled=busy;
   }
   function rpc(body){return new Promise((resolve,reject)=>{
@@ -288,30 +295,43 @@
     if(!OWNER_MODE)return;
     const r=await rpc({action:'dispatchSnapshot'});if(!r?.ok)throw Error(r?.message||'Gagal memuat owner data');ownerData=r;
     const rows=$('availabilityRows');rows.replaceChildren();r.availability.forEach(a=>{
-      const tr=document.createElement('tr');[`${a.itemName} (${a.unit})`,a.onHand,a.reserved,a.available].forEach(v=>{const td=document.createElement('td');td.textContent=String(v);tr.appendChild(td)});rows.appendChild(tr);
+      const tr=document.createElement('tr');[`${a.itemName} (${a.unit})`,a.onHand,a.reserved,a.available<0?a.available+' · Produksi '+(-a.available):a.available].forEach(v=>{const td=document.createElement('td');td.textContent=String(v);tr.appendChild(td)});rows.appendChild(tr);
     });
     const dropdown=$('correctionDispatch');clearOptions(dropdown,'Pilih Surat Jalan / barang');
-    r.dispatches.filter(d=>d.net>0).forEach(d=>dropdown.appendChild(makeOption(d.id,`${d.soNo} · ${d.sjNo} · ${d.itemCode}: ${d.net}/${d.qty} ${d.unit}`)));
+    r.dispatches.forEach(d=>dropdown.appendChild(makeOption(d.id,`${d.soNo} · ${d.sjNo} · ${d.itemCode} ${d.spec||""}: ${d.net}/${d.qty} ${d.unit}`)));
+    fillEdit();
   }
+  function fillEdit(){
+    const d=ownerData?.dispatches.find(x=>x.id===$('correctionDispatch').value);
+    for(const [key,value] of Object.entries({paper:d?.sjNo,sentDate:d?.date,correctionQty:d?.net,editNotes:d?.notes,editProof:d?.evidenceUrl,correctionReason:''}))$(key).value=value??'';
+    renderLock();
+  }
+  $('correctionDispatch').onchange=fillEdit;
+  $('cancelSJ').onclick=()=>correct(true);
   async function sendCorrectionPending(){
     if(!correctionPending)return;
     try{
       if(busy)throw Error('Ada proses lain sedang berjalan.');
       busy=true;renderLock();showCorrectionPending();
       const r=await rpc(correctionPending);
-      if(!r?.ok)throw Error(r?.message||'Koreksi gagal');
-      const qty=correctionPending.qty;correctionPending=null;sessionStorage.removeItem(CORRECTION_KEY);
-      $('correctionQty').value='';$('correctionReason').value='';message('correctionStatus',`Koreksi tersimpan. ${qty} kembali ke stok. Sisa net pengiriman: ${r.dispatchRemaining}. ${r.duplicate?'ID sebelumnya dikenali; stok tidak dihitung dua kali.':''}`);
-      await refreshOwner();
-    }catch(e){message('correctionStatus',`Hasil koreksi belum pasti: ${e.message||String(e)}. Tekan COBA LAGI KOREKSI dengan ID yang sama.`,false,true)}
-    finally{busy=false;renderLock();showCorrectionPending()}
+      if(!r?.ok){
+        if(!r?.pending&&r?.ok===false){correctionPending=null;sessionStorage.removeItem(CORRECTION_KEY);message('correctionStatus',r.message,true);return}
+        throw Error(r?.message||'Koreksi gagal')
+      }
+      correctionPending=null;sessionStorage.removeItem(CORRECTION_KEY);
+      message('correctionStatus','Koreksi tersimpan. Periksa kembali invoice setelah mengubah jumlah.');
+      forgetSO();await refreshSOChoices();await refreshOwner();
+    }catch(e){message('correctionStatus',correctionPending?'Belum pasti. Coba lagi dengan ID yang sama. '+e.message:'Tersimpan. Muat ulang data. '+e.message,true)}
+    finally{busy=false;renderLock()}
   }
-  function correct(){
+  function correct(cancel=false){
     try{
-      if(correctionPending)throw Error('Selesaikan koreksi pending terlebih dahulu.');
-      const id=$('correctionDispatch').value,qty=Number($('correctionQty').value),reason=$('correctionReason').value.trim();
-      if(!id||!Number.isInteger(qty)||qty<=0||!reason)throw Error('Pilih pengiriman, jumlah koreksi, dan alasan.');
-      correctionPending={action:'dispatchCorrect',dispatchId:id,qty,reason,staffId:'OWNER',requestId:crypto.randomUUID()};
+      if(blocked())return;
+      const id=$('correctionDispatch').value,reason=$('correctionReason').value.trim(),d=ownerData?.dispatches.find(x=>x.id===id);
+      if(!d||!reason)throw Error('Pilih pengiriman dan isi alasan.');
+      if(cancel&&!confirm('Batalkan SEMUA barang SJ '+d.sjNo+' dan kembalikan stok?'))return;
+      correctionPending={action:cancel?'cancelDispatch':'editDispatch',dispatchId:id,revision:d.revision,reason,requestId:crypto.randomUUID()};
+      if(!cancel)Object.assign(correctionPending,{qty:$('correctionQty').value,sjNo:$('paper').value,dispatchDate:$('sentDate').value,notes:$('editNotes').value,evidenceUrl:$('editProof').value});
       sessionStorage.setItem(CORRECTION_KEY,JSON.stringify(correctionPending));showCorrectionPending();sendCorrectionPending();
     }catch(e){message('correctionStatus',e.message||String(e),true)}
   }
@@ -325,9 +345,9 @@
   $('soNo').addEventListener('change',findSO);
   $('confirmDispatch').onclick=submit;
   $('retry').onclick=sendPending;$('discard').onclick=()=>{if(!pending)return;if(!confirm('Batalkan pending? Pastikan dulu apakah pengiriman sudah dicatat.'))return;pending=null;sessionStorage.removeItem(PENDING_KEY);clearForm();showPending();message('status','Pending dibatalkan. Periksa Dispatches sebelum memasukkan ulang.',false,true)};
-  $('refreshOwner').onclick=()=>refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true));$('correct').onclick=correct;$('retryCorrection').onclick=sendCorrectionPending;
+  $('refreshOwner').onclick=()=>refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true));$('correct').onclick=()=>correct(false);$('retryCorrection').onclick=sendCorrectionPending;
   renderSOChoices();
-  if(OWNER_MODE){refreshSOChoices();refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true))}
+  if(OWNER_MODE){if(!pending)refreshSOChoices();refreshOwner().catch(e=>message('correctionStatus',e.message||String(e),true))}
   if(pending)message('status','Ada pengiriman pending. Aktifkan perangkat dan tekan COBA LAGI.',false,true);
   if(OWNER_MODE&&correctionPending)message('correctionStatus','Ada koreksi pending. Tekan COBA LAGI KOREKSI dengan ID yang sama.',false,true);
   showPending();showCorrectionPending();

@@ -17,10 +17,10 @@ button:disabled{opacity:.6;cursor:wait}h2{font-size:16px;margin:0 0 10px}
 .issue p{margin:5px 0 0;font-size:13px} .tag{font-size:11px;font-weight:800;padding:4px 7px;border-radius:6px;background:#fae7e3;color:#a13c33}
 .tag.review{background:#fff1d2;color:#8c6723}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 @media(max-width:540px){.metrics{grid-template-columns:repeat(2,1fr)}}
-</style></head><body>
+</style></head><body><div style="padding:6px 16px;background:#fff3ce;color:#453508;font:700 13px system-ui">PADOVA · SHADOW FIELD TEST / NOT LIVE</div>
 <nav aria-label="PADOVA V2 pilot navigation" style="box-sizing:border-box;background:#e6eff1;border-bottom:1px solid #ccdee3;padding:9px 18px;min-height:40px;font:600 13px system-ui,-apple-system,Segoe UI,sans-serif"><a target="_top" href="<?= shadowHomeUrl ?>" style="color:#184d60;text-decoration:none;display:inline-block;padding:4px 0">← PADOVA V2 Home</a></nav>
 <header><div class="wrap"><h1>PADOVA V2 · Pilot Diagnostics</h1>
-<p>Four-workbook test · Owner only · Read-only review</p></div></header>
+<p>Four-workbook test · Owner only · Run Check is read-only</p></div></header>
 <main><div class="notice"><b>TEST ONLY.</b> This page checks whether operational records and generated entries are linked consistently. It does not verify bank statements, cash balances, costs, or whether real-life delivery and payment occurred. It never changes records.</div>
 <div class="panel">
 <div class="row"><h2>Record Consistency</h2><button id="check" type="button">RUN CHECK</button></div>
@@ -29,17 +29,43 @@ button:disabled{opacity:.6;cursor:wait}h2{font-size:16px;margin:0 0 10px}
 </div>
 <div class="panel"><h2>Records checked</h2><div class="metrics" id="metrics"><div class="muted">No check has been run yet.</div></div></div>
 <div class="panel"><h2>Items requiring review</h2><div id="issues"><p class="muted">No results yet.</p></div></div>
-</main>
+<div class="panel"><h2>Owner controls</h2><p id="release"></p>
+<button type="button" id="resume" hidden>Resume original save</button>
+<details><summary>Close accounting through a month</summary>
+<p>After reconciliation only. This permanently locks prior months. Later voids create linked adjustments in the current month. A close cannot be undone here.</p>
+<label>Through <input type="month" id="through"></label>
+<label>Reconciliation reference <input id="proof" maxlength="160"></label>
+<button type="button" id="closeMonth" disabled>Close through month</button></details>
+<p id="result"></p></div></main>
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
 const labels={customerPayments:'Customer payments',supplierPayments:'Supplier payments',
  expenses:'Expenses',transfers:'Transfers',dispatches:'Dispatches',invoices:'Invoices',cashEntries:'Cash entries'};
+let pending='';
+function command(body){
+ $('resume').disabled=$('closeMonth').disabled=true;
+ google.script.run.withSuccessHandler(r=>{
+   $('result').textContent=r?.ok?'Completed. Checking records again.':r?.message||'Review before retrying';
+   run();
+ }).withFailureHandler(()=>{$('result').textContent='Connection interrupted. Run Check before retrying.'}).v2OwnerApi(body);
+}
+$('resume').onclick=()=>{if(pending&&confirm('Resume the original saved request '+pending+'?'))command({action:'resumePhase1',requestId:pending})};
+$('closeMonth').onclick=()=>{
+ const through=$('through').value,reason=$('proof').value.trim();
+ if(!through||!reason){$('result').textContent='Enter a month and reconciliation reference.';return}
+ if(prompt('Type '+through+' to confirm permanent closure through this month')===through)command({action:'closeThrough',through,reason,confirm:through});
+};
 function run(){
+ $('resume').disabled=$('closeMonth').disabled=true;
  $('check').disabled=true;$('status').textContent='Checking linked records…';$('status').className='status muted';
  google.script.run.withSuccessHandler(r=>{
    $('check').disabled=false;
    if(!r||r.ok===undefined||!r.counts){$('status').textContent=r?.message||'Unable to complete check';$('status').className='status bad';return}
+   pending=r.pending||'';
+   $('resume').hidden=!pending;$('resume').disabled=!pending;
+   $('closeMonth').disabled=!r.readyForMonthClose||r.mappings?.checked!==30;
+   $('release').textContent='Build '+r.release+' · '+(r.mappings?.checked||0)+'/30 workbook checks · Closed through '+(r.closed||'none')+' · '+(r.byLevel?.WARNING||0)+' operational warnings'+(pending?' · Pending '+pending:'');
    const issues=r.issues||[],errors=r.byLevel?.ERROR||0,review=r.byLevel?.REVIEW||0;
    $('status').textContent=errors?'Cross-workbook inconsistencies detected':review?'Record links intact; review items remain':'No link discrepancies found';
    $('status').className='status '+(errors?'bad':'ok');
@@ -53,7 +79,7 @@ function run(){
    for(const it of issues){const el=document.createElement('div');el.className='issue';
       const row=document.createElement('div');row.className='row';
       const title=document.createElement('b');title.textContent=it.module+' · '+it.code;
-      const tag=document.createElement('span');tag.className='tag'+(it.severity==='REVIEW'?' review':'');tag.textContent=it.severity;
+      const tag=document.createElement('span');tag.className='tag'+(it.severity!=='ERROR'?' review':'');tag.textContent=it.severity;
       row.append(title,tag);
       const id=document.createElement('small');id.textContent=it.ref;
       const msg=document.createElement('p');msg.textContent=it.message;

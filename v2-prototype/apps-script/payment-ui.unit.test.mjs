@@ -27,7 +27,7 @@ class El {
   querySelectorAll(selector){if(selector==='button')return descendants(this).filter(x=>x.tag==='button');return []}
 }
 function descendants(el){return el.children.flatMap(c=>[c,...descendants(c)])}
-const ids=['heading','editHint','customer','amount','paymentDate','account','method','paymentType','reference','allocations','override','overrideWrap','overrideReason','notes','correctionReasonWrap','correctionReason','receivedTotal','allocatedTotal','remainingTotal','save','new','statusMessage','pending','retry','discard','search','refresh','history','voidBox','voidTitle','voidReason','confirmVoid','cancelVoid','accounts','addAllocation'];
+const ids=[...Array.from(html.matchAll(/id="([^"]+)"/g),m=>m[1]),'unallocatedLabel','remainingTotal','receivedTotal','heading','editHint','customer','amount','paymentDate','account','method','paymentType','reference','allocations','override','overrideWrap','overrideReason','notes','correctionReasonWrap','correctionReason','receivedTotal','allocatedTotal','remainingTotal','save','new','statusMessage','pending','retry','discard','search','refresh','history','voidBox','voidTitle','voidReason','confirmVoid','cancelVoid','accounts','addAllocation'];
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id)]));
 const all=()=>Object.values(elements).concat(...Object.values(elements).map(descendants));
 const document={
@@ -109,3 +109,4 @@ assert.equal(accounts[1].recordedNet,0,'Bookkeeping void offsets cash');
 assert.equal(payments[0].status,'VOID');
 assert.equal(elements.history.children[0].children[1].children[0].disabled,true,'Voided payment cannot produce PDF');
 console.log('PASS: payment owner UI, two-SO allocations, same-ID retry, PDF, reallocation, void, and input reset');
+

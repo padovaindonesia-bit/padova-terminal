@@ -170,7 +170,7 @@ function v2FinanceExpenseNumber_(ss){
   used.forEach(no=>{const m=no.match(/^EXP-V2-(\d+)$/);if(m)n=Math.max(n,Number(m[1]))});
   let value;do{value='EXP-V2-'+String(++n).padStart(4,'0')}while(used.has(value));return value;
 }
-function v2FinanceExpense_(body){return v2Lock_(ss=>{
+function v2FinanceExpense_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),date=v2Date_(body.expenseDate),payee=v2SafeText_(body.payee,120),description=v2SafeText_(body.description,200),amount=v2PayAmount_(body.amount,'expense amount'),account=String(body.accountId||''),reference=v2SafeText_(body.reference,120),notes=v2SafeText_(body.notes,200);
   if(!description)throw Error('Transaction description is required');
   if(!v2PayAccounts_(ss).some(a=>a.id===account))throw Error('Choose an active cash or bank account');
@@ -218,7 +218,7 @@ function v2FinanceExpense_(body){return v2Lock_(ss=>{
   if(!prior||prior[10]==='POSTING')sh.getRange(prior?rows.indexOf(prior)+2:sh.getLastRow(),11).setValue('ACTIVE');
   return Object.assign({ok:true,expenseNo:no,expenseId:id,duplicate:!!prior},v2FinanceSnapshot_(ss,body.period));
 })}
-function v2FinanceReclassify_(body){return v2Lock_(ss=>{
+function v2FinanceReclassify_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),id=String(body.expenseId||''),reason=v2SafeText_(body.reason,200),sh=v2Sheet_(ss,'Expenses');
   if(!reason)throw Error('Explain category correction');
   const rows=v2FinanceExpenseRows_(ss),index=rows.findIndex(r=>String(r[0])===id),row=rows[index];
@@ -245,7 +245,7 @@ function v2FinanceReclassify_(body){return v2Lock_(ss=>{
   sh.getRange(index+2,12,1,2).setValues([[newRevision,JSON.stringify(plan)]]);
   return Object.assign({ok:true,duplicate:false},v2FinanceSnapshot_(ss,body.period));
 })}
-function v2FinanceVoidExpense_(body){return v2Lock_(ss=>{
+function v2FinanceVoidExpense_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),id=String(body.expenseId||''),reason=v2SafeText_(body.reason,200),sh=v2Sheet_(ss,'Expenses');
   if(!reason)throw Error('Reason for bookkeeping reversal is required');
   const rows=v2FinanceExpenseRows_(ss),index=rows.findIndex(r=>String(r[0])===id),r=rows[index];
@@ -257,12 +257,12 @@ function v2FinanceVoidExpense_(body){return v2Lock_(ss=>{
   const reversal=v2Rows_(v2Sheet_(ss,'Cash Book'),12).find(c=>c[7]===id&&c[6]===voidType);
   if(reversal&&(reversal[1]!==req||reversal[11]!=='Bookkeeping reversal: '+reason))throw Error('Reversal already recorded. Retry original request');
   const cashWasPresent=!!reversal;
-  v2PayCash_(ss,req,v2FinanceDate_(r[3]),String(r[7]),incoming?'OUT':'IN',Number(r[6]),voidType,id,String(r[4]),String(r[8]),'Bookkeeping reversal: '+reason);
+  v2PayCash_(ss,req,v2VoidDate_(r[3]),String(r[7]),incoming?'OUT':'IN',Number(r[6]),voidType,id,String(r[4]),String(r[8]),'Bookkeeping reversal: '+reason);
   sh.getRange(index+2,17,1,2).setValues([[req,reason]]);sh.getRange(index+2,11).setValue('VOID');
   v2FinanceEvent_(ss,req,id,'VOID',{status:'ACTIVE'},{status:'VOID'},reason);
   return Object.assign({ok:true,duplicate:cashWasPresent},v2FinanceSnapshot_(ss,body.period));
 })}
-function v2FinanceTransfer_(body){return v2Lock_(ss=>{
+function v2FinanceTransfer_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),date=v2Date_(body.transferDate),from=String(body.fromAccount||''),to=String(body.toAccount||''),amount=v2PayAmount_(body.amount,'transfer amount'),description=v2SafeText_(body.description,200),reference=v2SafeText_(body.reference,120);
   const accounts=v2PayAccounts_(ss).map(a=>a.id);
   if(!accounts.includes(from)||!accounts.includes(to)||from===to)throw Error('Choose two different active accounts');
@@ -277,7 +277,7 @@ function v2FinanceTransfer_(body){return v2Lock_(ss=>{
   sh.getRange((index>=0?index:sh.getLastRow()-2)+2,9).setValue('ACTIVE');
   return Object.assign({ok:true,duplicate:!!existing},v2FinanceSnapshot_(ss,body.period));
 })}
-function v2FinanceVoidTransfer_(body){return v2Lock_(ss=>{
+function v2FinanceVoidTransfer_(body){return v2Lock_(body,ss=>{
   const req=v2ValidRequest_(body.requestId),id=String(body.transferId||''),reason=v2SafeText_(body.reason,200),sh=v2Sheet_(ss,'Transfers');
   if(!reason)throw Error('Explain the transfer correction');
   const rows=v2FinanceTransferRows_(ss),index=rows.findIndex(r=>String(r[0])===id),r=rows[index];
@@ -286,8 +286,8 @@ function v2FinanceVoidTransfer_(body){return v2Lock_(ss=>{
   const reversals=v2Rows_(v2Sheet_(ss,'Cash Book'),12).filter(c=>c[7]===id&&String(c[6]).startsWith('TRANSFER_VOID_'));
   if(reversals.some(c=>c[1]!==req+'-'+c[4]||c[11]!==reason))throw Error('Retry the original transfer reversal');
   const already=reversals.length>0;
-  v2PayCash_(ss,req+'-IN',v2FinanceDate_(r[2]),String(r[3]),'IN',Number(r[5]),'TRANSFER_VOID_IN',id,String(r[4]),String(r[7]),reason);
-  v2PayCash_(ss,req+'-OUT',v2FinanceDate_(r[2]),String(r[4]),'OUT',Number(r[5]),'TRANSFER_VOID_OUT',id,String(r[3]),String(r[7]),reason);
+  v2PayCash_(ss,req+'-IN',v2VoidDate_(r[2]),String(r[3]),'IN',Number(r[5]),'TRANSFER_VOID_IN',id,String(r[4]),String(r[7]),reason);
+  v2PayCash_(ss,req+'-OUT',v2VoidDate_(r[2]),String(r[4]),'OUT',Number(r[5]),'TRANSFER_VOID_OUT',id,String(r[3]),String(r[7]),reason);
   sh.getRange(index+2,13,1,2).setValues([[req,reason]]);sh.getRange(index+2,9).setValue('VOID');
   return Object.assign({ok:true,duplicate:already},v2FinanceSnapshot_(ss,body.period));
 })}
@@ -301,7 +301,12 @@ function v2FinanceSnapshot_(ss,period){
   }).reverse();
   const transfers=v2FinanceTransferRows_(ss).map(r=>({id:String(r[0]),date:v2FinanceDate_(r[2]),from:String(r[3]),to:String(r[4]),amount:Number(r[5]),description:String(r[6]||''),reference:String(r[7]||''),status:v2Ref_(r[8]),voidReason:String(r[13]||'')})).reverse();
   const ledger=v2Rows_(v2Sheet_(ss,'Cash Book'),12).filter(r=>v2Ref_(r[10])==='POSTED').map(r=>({id:String(r[0]),date:v2FinanceDate_(r[2]),accountId:String(r[3]),direction:v2Ref_(r[4]),amount:Number(r[5])||0,sourceType:String(r[6]),sourceId:String(r[7]),counterparty:String(r[8]||''),reference:String(r[9]||''),notes:String(r[11]||'')})).reverse();
-  const reversed=new Set(ledger.filter(c=>c.sourceType.includes('_VOID')).map(c=>c.sourceId));
+  const originalDates=new Map(ledger.filter(c=>!c.sourceType.includes('_VOID')).map(c=>[c.sourceId,c.date]));
+  const deferred=new Map(),reversed=new Set();
+  for(const c of ledger.filter(c=>c.sourceType.includes('_VOID'))){
+    if(originalDates.get(c.sourceId)===c.date)reversed.add(c.sourceId);
+    else{deferred.set(c.sourceId,c.date);c.adjustment=true}
+  }
   const manual=new Map(expenses.map(e=>[e.id,e]));
   const links=v2FinanceLinks_(ss);
   const refundable=v2FinanceRefunds_(expenses,links);
@@ -315,13 +320,14 @@ function v2FinanceSnapshot_(ss,period){
   for(const c of cash){
     const entry=manual.get(c.sourceId);
     c.category=entry?entry.splits.map(s=>categoryNames.get(s.category)||s.category).join(' + '):
-      c.sourceType==='CUSTOMER_PAYMENT'?'Sales Collection':c.sourceType==='SUPPLIER_PAYMENT'?'Supplier Payment':'Account Transfer';
+      ['CUSTOMER_PAYMENT','PAYMENT_VOID'].includes(c.sourceType)?'Sales Collection':c.sourceType.startsWith('SUPPLIER_PAYMENT')?'Supplier Payment':'Account Transfer';
     c.isTransfer=c.sourceType.startsWith('TRANSFER_');
     c.categories=entry?entry.splits.map(s=>categoryNames.get(s.category)||s.category):[c.category];
     c.source=entry?'Manual':c.isTransfer?'Account Transfer':c.sourceType==='CUSTOMER_PAYMENT'?'Customer Payment':'Supplier Payment';
     const link=links.get(entry?.splits[0].paymentId||c.sourceId);
     c.documents=[entry?.no,link?.name,c.isTransfer?c.sourceId:''].filter(Boolean).join(' · ');
-    c.manual=!!entry;
+    if(c.adjustment){c.category='Prior-period adjustment · '+c.category;c.source='Adjustment';c.documents+=' · reversal of '+c.sourceId}
+    c.manual=!!entry&&!c.adjustment;
     c.editable=entry?.status==='ACTIVE'&&entry.splits.every(s=>['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(s.type));
     c.description=entry?entry.description:c.notes||c.counterparty;
     const opening=running.get(c.accountId);
@@ -341,9 +347,12 @@ function v2FinanceSnapshot_(ss,period){
   for(const t of V2_OTHER_TRANSACTIONS)totals[t.type]=0;
   const groups=new Map(), names=new Map(categories.map(c=>[c.code,c.name]));
   for(const entry of expenses){
-    if(!posted.has(entry.id)||entry.status!=='ACTIVE'||entry.date.slice(0,7)!==month)continue;
+    const effective=deferred.get(entry.id);
+    if(!posted.has(entry.id)||entry.status!=='ACTIVE'&&!effective)continue;
+    const factor=Number(entry.date.slice(0,7)===month)-Number(effective?.slice(0,7)===month);
+    if(!factor)continue;
     for(const line of entry.splits){
-      const {type,category,amount}=line;
+      const {type,category}=line,amount=factor*line.amount;
       if(!Object.hasOwnProperty.call(totals,type))throw Error('Unknown classification for '+entry.no);
       totals[type]+=amount;
       const key=type+'/'+category;
@@ -351,17 +360,19 @@ function v2FinanceSnapshot_(ss,period){
       groups.get(key).total+=amount;
     }
   }
-  const transferTotal=transfers.filter(t=>posted.has(t.id)&&t.status==='ACTIVE'&&t.date.slice(0,7)===month).reduce((sum,t)=>sum+t.amount,0);
+  const transferTotal=transfers.filter(t=>posted.has(t.id)&&(t.status==='ACTIVE'||deferred.has(t.id))&&t.date.slice(0,7)===month).reduce((sum,t)=>sum+t.amount,0);
   const currentCash=cash.filter(c=>c.date.slice(0,7)===month);
-  const external=currentCash.filter(c=>!c.isTransfer);
+  const external=currentCash.filter(c=>!c.isTransfer&&!c.adjustment);
+  const adjustmentNet=currentCash.filter(c=>!c.isTransfer&&c.adjustment).reduce((n,c)=>n+(c.direction==='IN'?c.amount:-c.amount),0);
   const monthIn=external.filter(c=>c.direction==='IN').reduce((n,c)=>n+c.amount,0);
   const monthOut=external.filter(c=>c.direction==='OUT').reduce((n,c)=>n+c.amount,0);
   return {exceptionTypes:V2_OTHER_TRANSACTIONS,refundable,otherIncome:totals.OTHER_INCOME,
     capitalContributions:totals.EQUITY_CONTRIBUTION,loanReceipts:totals.LIABILITY_INCREASE,refundTotal:totals.SUPPLIER_REFUND,
-    accounts:accountActivity,categories,expenses,transfers,cash:currentCash,period:month,periodIn:monthIn,periodOut:monthOut,netMovement:monthIn-monthOut,operatingExpenses:totals.OPERATING_EXPENSE,
+    accounts:accountActivity,categories,expenses,transfers,cash:currentCash,period:month,periodIn:monthIn,periodOut:monthOut,adjustmentNet,netMovement:monthIn-monthOut+adjustmentNet,operatingExpenses:totals.OPERATING_EXPENSE,
     nonOperatingExpenses:totals.NON_OPERATING_EXPENSE,totalExpenses:totals.OPERATING_EXPENSE+totals.NON_OPERATING_EXPENSE,
     otherOutflows:totals.OTHER_CASH_OUTFLOW+totals.EQUITY_WITHDRAWAL+totals.LIABILITY_REDUCTION,capitalExpenditure:totals.CAPITAL_EXPENDITURE+totals.ASSET_ACQUISITION,otherReceipts:totals.OTHER_RECEIPT,
     customerPayments:currentCash.filter(c=>c.sourceType==='CUSTOMER_PAYMENT').reduce((n,c)=>n+c.amount,0),
     supplierPayments:currentCash.filter(c=>c.sourceType==='SUPPLIER_PAYMENT').reduce((n,c)=>n+c.amount,0),
     transferTotal,byCategory:[...groups.values()],openingBalanceKnown:running.size>0};
 }
+

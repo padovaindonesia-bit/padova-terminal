@@ -16,19 +16,22 @@ class El {
   select(){}
   click(){this.onclick?.();}
 }
-const ids=['deviceToken','applyToken','deviceState','staffId','itemCode','lookup','itemCard','itemName','itemCodeLabel','itemStock','itemUnit','todayNote','qty','supplierDoc','supplierDocGroup','actionHint','stockIn','stockOut','status','pending','pendingDetail','retry','discard','clearQty'];
+const ids=[...Array.from(html.matchAll(/id="([^"]+)"/g),m=>m[1]),'deviceState','staffId','itemCode','lookup','itemCard','itemName','itemCodeLabel','itemStock','itemUnit','todayNote','qty','supplierDoc','supplierDocGroup','actionHint','stockIn','stockOut','status','pending','pendingDetail','retry','discard','clearQty'];
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id)]));
 const steppers=[-1,1,5].map(step=>{const e=new El('step'+step);e.dataset.step=String(step);return e});
 const pendingStore=new Map();const calls=[];const seen=new Set();let stock=23,finishedStock=4,failFirstWrite=true;
+let authorized=false;
+const secret='f'.repeat(64);
 const scriptRun={
   withSuccessHandler(success){return {...this,success}},
   withFailureHandler(failure){return {...this,failure}},
   v2StaffApi(payload){
     calls.push(payload);
     queueMicrotask(()=>{
+      if(payload.action==='deviceStatus')return this.success({ok:authorized&&payload.deviceToken===secret});
       if(payload.action==='itemLookup'){
         const finished=payload.itemCode==='TEST-PILLOW';
-        return this.success(payload.deviceToken==='test-token'?{ok:true,itemCode:payload.itemCode,itemName:finished?'Bantal Classic — DEMO':'Dacron — DEMO',itemType:finished?'FINISHED_GOODS':'RAW_MATERIAL',unit:finished?'pcs':'ball',stockAfter:finished?finishedStock:stock,todayQty:finished?0:2}:{ok:false,message:'Device not authorized'});
+        return this.success(payload.deviceToken===secret?{ok:true,itemCode:payload.itemCode,itemName:finished?'Bantal Classic — DEMO':'Dacron — DEMO',itemType:finished?'FINISHED_GOODS':'RAW_MATERIAL',unit:finished?'pcs':'ball',stockAfter:finished?finishedStock:stock,todayQty:finished?0:2}:{ok:false,message:'Device not authorized'});
       }
       const duplicate=seen.has(payload.requestId);
       if(!duplicate){if(payload.itemCode==='TEST-PILLOW')finishedStock+=payload.action==='stockIn'?Number(payload.qty):-Number(payload.qty);else stock+=payload.action==='stockIn'?Number(payload.qty):-Number(payload.qty);seen.add(payload.requestId)}
@@ -40,12 +43,11 @@ const scriptRun={
 };
 const storage={getItem:key=>pendingStore.get(key)||null,setItem:(key,val)=>pendingStore.set(key,val),removeItem:key=>pendingStore.delete(key)};
 const document={getElementById:id=>elements[id],querySelectorAll:selector=>selector==='[data-step]'?steppers:[]};
-vm.runInNewContext(script,{document,window:{google:{script:{run:scriptRun}}},google:{script:{run:scriptRun}},sessionStorage:storage,crypto,confirm:()=>true,queueMicrotask,Error,Promise,Number,Math,JSON,String,console});
+vm.runInNewContext(script,{document,window:{google:{script:{run:scriptRun}}},google:{script:{run:scriptRun}},sessionStorage:storage,localStorage:{getItem:()=>secret},TextEncoder,crypto:{...crypto,subtle:{digest:async(_,v)=>crypto.createHash('sha256').update(v).digest()}},confirm:()=>true,queueMicrotask,Error,Promise,Number,Math,JSON,String,console});
 const settle=async()=>{for(let i=0;i<5;i++)await Promise.resolve()};
 elements.itemCode.value='TEST-DACRON';
 elements.lookup.click();await settle();
-assert.match(elements.status.textContent,/Aktifkan token/);
-elements.deviceToken.value='test-token';elements.applyToken.click();
+assert.equal(elements.lookup.disabled,true);authorized=true;await elements.checkTablet.onclick();assert.equal(elements.lookup.disabled,false);
 elements.lookup.click();await settle();
 assert.equal(elements.itemName.textContent,'Dacron — DEMO');
 elements.staffId.value='STAFF 1';elements.qty.value='4';elements.supplierDoc.value='TEST-INVOICE';
@@ -84,3 +86,4 @@ elements.itemCode.value='TEST-PILLOW';elements.lookup.click();await settle();
 elements.staffId.value='STAFF 1';elements.qty.value='1';elements.stockOut.click();await settle();
 assert.equal(finishedStock,6,'Same-day correction must reduce finished stock');
 console.log('PASS: staff auth, retries, no prices, raw receipts/usage corrections, finished production/corrections, and form reset');
+
