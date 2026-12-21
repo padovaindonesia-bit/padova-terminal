@@ -23,7 +23,7 @@ await fixture('Staff',async (firstPage,open)=>{
   await page.locator('#pending').waitFor({state:'hidden'});
   const second=await page.evaluate(()=>window.calls.at(-1));
   assert.equal(second.requestId,first.requestId,'Retry must not create a new transaction ID');
-  assert.match(await page.locator('#status').innerText(),/stok tidak ditambah dua kali/i);
+  assert.match(await page.locator('#status').innerText(),/stok tidak dihitung dua kali/i);
   assert.equal(await page.locator('#itemCode').inputValue(),'');
   assert.equal(await page.locator('#qty').inputValue(),'');
   assert.equal(await page.locator('#supplierDoc').inputValue(),'');

@@ -144,3 +144,47 @@ function overlap(){
 for(let i=1;i<=4;i++)run(receipt,i);
 run(legacy,0);run(overlap,0);
 console.log('PASS 22 interruptions total, version 14 recovery and overlapping requests');
+function multi(){
+ inventory.appendRow(['GP1W','Fixture bolster','Finished Goods','pcs',12,'YES','']);
+ const items=base.items.concat([{...base.items[0],itemCode:'GP1W'}]);
+ const created=call({...base,items});
+ const req={action:'dispatchBatchConfirm',requestId:'two',staffId:'OWNER',soNo:base.soNo,sjNo:'INV 260087',items:items.map(({itemCode,qty})=>({itemCode,qty}))};
+ call(req);
+ const snapshot=()=>call({action:'dispatchSnapshot'}).dispatches;
+ const stock=k=>v2Stock_(ss,v2FindItem_(ss,k));
+ const dispatch=snapshot().find(i=>i.itemCode==='BP1W');
+ const edit={action:'editDispatch',dispatchId:dispatch.id,revision:dispatch.revision,requestId:'ref-date',qty:10,sjNo:'DOC CORRECTED',dispatchDate:'2026-11-30',reason:'Fixture',notes:'test',evidenceUrl:'https://drive.google.com/fixture'};
+ call(edit);
+ must(snapshot().every(d=>d.sjNo===edit.sjNo&&d.date===edit.dispatchDate),'paper and date propagated');
+ must(stock('BP1W')===2&&stock('GP1W')===2,'no stock for admin change');
+ const inv=call({action:'invoiceSnapshot'}).invoices[0];
+ must(inv.originalDeliveryReferences.includes('INV 260087')&&inv.deliveryReferences.includes(edit.sjNo),'references');
+ must(!v2OwnerApi({...edit,requestId:'stale'}).ok,'stale blocked');
+ call({...edit,requestId:'reduce',qty:8,revision:snapshot()[0].revision});
+ must(stock('BP1W')===4&&stock('GP1W')===2,'single delta');
+ must(call(req).duplicate&&stock('BP1W')===4,'original retry');
+ fail(['Stock Movements','SO Changes'],arg,{action:'cancelDispatch',dispatchId:dispatch.id,reason:'Fixture',requestId:'cancel-group',revision:snapshot()[0].revision});
+ must(stock('BP1W')===12&&stock('GP1W')===12&&rows('Invoices').length===1&&rows('Cash Book').length===1,'cancel all');
+}
+function cross(){
+ const period='2026-12';
+ const supplied=call(supReq);
+ const exp=call({action:'recordExpense',requestId:'expense-1',expenseDate:'2026-12-01',payee:'TEST PAYEE',description:'Electricity',amount:15000,accountId:'DEMO-CASH',splits:[{category:'UTILITIES',amount:15000}],period});
+ call({action:'transferAccounts',requestId:'transfer-funds',period,transferDate:'2026-12-08',fromAccount:'DEMO-CASH',toAccount:'DEMO-BANK-A',amount:50});
+ const dec=()=>v2FinanceSnapshot_(ss,period);
+ const before=dec();
+ Utilities.formatDate=(_,z,f)=>f==='yyyy-MM'?'2027-01':'2027-01-03';
+ call({action:'closeThrough',through:period,reason:'fixture',confirm:period});
+ for(const b of [{action:'voidSupplierPayment',paymentId:supplied.paymentId},{action:'voidTransfer',transferId:rows('Transfers')[0][0]},{action:'voidExpense',expenseId:exp.expenseId}]){
+  const request={...b,requestId:b.action+'-retry',period:'2027-01',reason:'Fixture'};
+  call(request);call(request);
+ }
+ must(dec().netMovement===before.netMovement&&dec().totalExpenses===before.totalExpenses,'close totals');
+ must(v2FinanceSnapshot_(ss,'2027-01').adjustmentNet===115000,'January without transfers');
+ const d=v2OwnerApi({action:'pilotAuditSnapshot'});must(!d.byLevel.ERROR,JSON.stringify(d.issues));
+ v2Sheet_(ss,'Cash Book').rows[1][5]+=1;
+ must(v2OwnerApi({action:'pilotAuditSnapshot'}).issues.some(i=>i.code==='CLOSED_PERIOD_CHANGED'),'detect tampering');
+}
+for(let i=1;i<=3;i++)run(multi,i);
+run(cross,0);
+console.log('PASS SJ, close, adjustments and change detection');

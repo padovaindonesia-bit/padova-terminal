@@ -16,3 +16,16 @@ Do not close until the owner has reconciled stock, external statements, customer
 ## Release gate
 Use Node to run all *.test.mjs in this directory. Browser specs require Playwright with Chromium (CHROMIUM_PATH). controller.test.mjs uses a simulated DOM. Exercise writes only against fixtures. Check all 30 mappings and owner diagnostics, read-only on Shadow. Confirm the real staff tablet after a browser restart.
 Rollback via Manage deployments on the same web app. Before returning to version 14 stop writes and check pending plans, DISPATCH_EDIT events and close metadata. Version 14 cannot enforce these controls. If any exist, keep writes stopped and issue a forward repair. Never restore a stale workbook over later transactions.
+
+## Verification on 21 December 2026
+
+Shadow version 15 is based on commit 0eaa76a2f0a73426cf150de11827b4f25e2e3a31.
+The deployment ID, execution identity and access setting were preserved. The saved editor and immutable version matched all 16 committed application files after trimming trailing whitespace. The follow-up contains tests and this record only.
+
+Live read-only checks passed for the dashboard routes, sales, receipts, invoice history, purchasing, supplier obligations, Finance and the unauthorized staff gate. Dispatch loaded both lines and enabled owner corrections after selection. Purchasing showed the correct editable unit pairs. No saves were attempted. Owner diagnostics reported 30/30 mappings, zero errors, one paper reference review and eight operational warnings. Before and after values matched for A:Z across 30 registered tabs. No period was closed.
+
+Run from this directory with Node:
+
+    for f in backend.test.mjs four-workbook-pilot.test.mjs phase1.test.mjs controller.test.mjs *.unit.test.mjs; do node "$f" || exit 1; done
+
+Ten suites passed, including all six previously failing offline checks. Phase 1 fault injection covers 22 SO, receipt, void and single-line correction interruptions plus three multi-line cancellation boundaries. It tests competing requests under a mocked lock and prior-period adjustments including tamper detection. Playwright tests dispatch-ui.browser.test.mjs, owner-ui.browser.test.mjs and staff-ui.test.mjs require a working Chromium binary. Local launches failed before assertions. Real kiosk persistence, second-account isolation, concurrent Google executions and backup restoration remain release gates.
