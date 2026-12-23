@@ -63,6 +63,7 @@ function helpers(){/*body*/
  /*body*/}
 run(()=>{
  const line=base.items[0];
+ must(p2Name_('PADOVA-BANK-A')==='Owner Account'&&p2Name_('PADOVA-BANK-B')==='Manager Account','confirmed bank mapping');
  call({...base,items:[{...line,notes:'260×240'},{...line,notes:'230×240',qty:2,price:20000}]});
  call({...base,requestId:'order2',soNo:'SO-V2-031',orderDate:'2027-01-02',items:[{...line,notes:'260×240',price:120000}]});
  const before=rows('Cash Book').length;

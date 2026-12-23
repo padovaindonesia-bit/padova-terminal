@@ -1352,7 +1352,7 @@ function reconcileShadowPreDispatchDeliveries(){
 
 // One write-ahead plan per script lock. Publish the marker only after every
 // fragment is durable. Never accept a plan, row number or actor from the client.
-const V2_RELEASE='shadow-phase2b.1', V2_PLAN='P1_WRITE', V2_CLOSE='P1_CLOSE';
+const V2_RELEASE='shadow-phase2b.2', V2_PLAN='P1_WRITE', V2_CLOSE='P1_CLOSE';
 function v2Props_(){return PropertiesService.getScriptProperties()}
 function v2RequestHash_(b){
   return v2Hash_(JSON.stringify(b,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?
@@ -1585,7 +1585,7 @@ const P2_GUIDE=[
 ["GUIDE_SALES", "Customer receipts", "Use another workflow", "Guide", "Sales Order deposit or Receive Payments. Never enter twice."]
 ];
 // Reporting projections use the same fulfillment, allocations and A/P functions as the app.
-const P2_NAMES={'PADOVA-CASH':'KAS PADOVA','PADOVA-BANK-A':'Manager Account','PADOVA-BANK-B':'Owner Account'};
+const P2_NAMES={'PADOVA-CASH':'KAS PADOVA','PADOVA-BANK-A':'Owner Account','PADOVA-BANK-B':'Manager Account'};
 function p2Name_(id,name){return P2_NAMES[id]||name||id}
 function p2Categories_(categories){
   const map=new Map(categories.map(c=>[c.code,c]));
