@@ -80,7 +80,7 @@ run(()=>{
  must(data(7).length===3&&data(7).find(r=>r[0]==='BP1W')[8]===22,'stock');
  must(data(11).reduce((n,r)=>n+r[5],0)===0&&data(11).reduce((n,r)=>n+r[4],0)===93500,'transfer exclusion');
  must(data(12).length===2&&data(13).length===1&&data(12)[0][1]===data(12)[1][1],'allocations');
- const cached=p2Cache_(a[0]);must(cached.filter(r=>r.at(-2)==='2027-01'&&r.at(-1).includes('260×240')).length===1,'year and search');
+ const cached=p2Cache_(a[0]);must(cached.filter(r=>r.at(-2)==="'2027-01"&&r.at(-1).includes('260×240')).length===1,'year and search');
  must(p2Cache_({rows:[['=1+2']],dateIndex:-1})[0][0]==="'=1+2",'formula safety');
  must(p2Cache_({...a[0],rows:Array(10000).fill(data(0)[0])}).length===10000,'volume');
 });

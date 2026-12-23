@@ -1838,7 +1838,7 @@ function p2Cache_(r){
   return r.rows.map(row=>{
     const month=r.dateIndex<0?'All':p2Month_(row[r.dateIndex]);
     const terms='v '+row.join(' ').toLowerCase().replace(/ /g,'');
-    return row.map(v=>v==null?'':typeof v==='string'&&/^[=+'@-]|^\d+$/.test(v)?"'"+v:v).concat([month,terms]);
+    return row.map(v=>v==null?'':typeof v==='string'&&v!==''?"'"+v:v).concat(["'"+month,terms]);
   });
 }
 function p2Read_(books){
