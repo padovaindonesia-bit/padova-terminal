@@ -36,7 +36,73 @@ button:disabled{opacity:.6;cursor:wait}h2{font-size:16px;margin:0 0 10px}
 <label>Through <input type="month" id="through"></label>
 <label>Reconciliation reference <input id="proof" maxlength="160"></label>
 <button type="button" id="closeMonth" disabled>Close through month</button></details>
-<p id="result"></p></div></main>
+<p id="result"></p></div><section style="margin-top:24px;padding:18px;background:white;border-radius:14px">
+<button id="refreshBooks">Refresh management registers</button>
+<p id="refreshInfo"></p>
+<details><summary>Owner decisions · Account checks &amp; Kasbon</summary>
+<form id="management" style="display:grid;gap:12px;padding-top:15px">
+<label>Activity <select name="kind">
+<option value="reconcile">Check account · verified opening required</option>
+<option value="terms">Approve staff limit and monthly deduction</option>
+<option value="request">Record additional request</option>
+<option value="disburse">Approve and disburse requested amount</option>
+<option value="decline">Decline request</option>
+<option value="defer">Tunda Potongan · skip selected month</option>
+<option value="deduct">Confirm actual payroll deduction · no cash</option>
+<option value="repay">Receive direct repayment</option></select></label>
+<label>Date <input type="date" name="date" required></label>
+<label>Staff name <input name="staff"></label>
+<label>Account <select name="accountId"><option value="">Choose account</option><option value="PADOVA-CASH">KAS PADOVA</option><option value="PADOVA-BANK-A">Manager Account</option><option value="PADOVA-BANK-B">Owner Account</option></select></label>
+<label><span id="mLabel">Counted balance</span> (Rp) <input type="number" min="0" name="amount"></label>
+<label>Monthly deduction (Rp) <input type="number" min="1" name="rate"></label>
+<label>Unique reference <input name="reference" required></label>
+<label>Decision reason / override justification <input name="reason" required></label>
+<label><input type="checkbox" name="unexplained"> Unexplained discrepancy</label>
+<label><input type="checkbox" name="adjust"> Approve posting the difference to Cash Book</label>
+<label><input type="checkbox" name="reviewed"> Additional review completed</label>
+<label><input type="checkbox" name="override"> Explicit override above Rp4 million with justification</label>
+<button id="preview">Review before recording</button>
+<output id="decision" style="white-space:pre-line"></output>
+<button type="button" id="commitEvent" disabled>Confirm and record</button>
+</form></details></section>
+<script>
+(()=>{
+ const get=id=>document.getElementById(id),f=get('management'),el=f.elements,msg=get('decision'),save=get('commitEvent'),key='shadow-p2-pending',preview=get('preview');
+ let body=null,version=0;
+ const rpc=(b,ok,fail)=>google.script.run.withSuccessHandler(ok).withFailureHandler(fail).v2OwnerApi(b);
+ const update=()=>{
+   version++;body=null;save.disabled=true;msg.textContent='';
+   const k=el.kind.value;
+   get('mLabel').textContent=k==='reconcile'?'Counted balance':k==='terms'?'Individual limit':'Amount';
+   for(const [name,visible] of Object.entries({staff:k!=='reconcile',accountId:['reconcile','repay','disburse'].includes(k),rate:k==='terms',amount:!['decline','defer'].includes(k),adjust:k==='reconcile',unexplained:k==='reconcile',reviewed:k==='disburse',override:k==='disburse'})){
+     const input=el[name];input.disabled=!visible;input.parentElement.hidden=!visible;
+   }
+ };
+ const reset=()=>{f.reset();el.date.value=new Date(Date.now()+25200000).toISOString().slice(0,10);update()};
+ reset();f.oninput=update;
+ f.onsubmit=e=>{
+   e.preventDefault();if(sessionStorage.getItem(key))return;
+   const ticket=version,b={...Object.fromEntries(new FormData(f)),action:'previewManagement',confirm:true,requestId:crypto.randomUUID()};
+   msg.textContent='Checking…';save.disabled=true;
+   rpc(b,r=>{
+     if(ticket!==version)return;
+     if(!r.ok){msg.textContent=r.message;return}
+     const x=r.event,rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
+     msg.textContent=[x.staff||x.name,x.ref,x.decision,x.reason,x.system!=null?'System '+rp(x.system)+' · Difference '+rp(x.delta):'Company '+rp(x.before)+' → '+rp(x.projected)+' · Staff after '+rp(x.after),x.individual,x.cash?'Cash movement '+rp(x.delta):'No cash movement'].filter(Boolean).join('\n');
+     body={...b,action:'management',expected:JSON.stringify([x.before,x.projected,x.after,x.system,x.delta,x.individual])};save.disabled=false;
+   },()=>msg.textContent='Review unavailable. Try again.');
+ };
+ save.onclick=()=>{
+   const b=JSON.parse(sessionStorage.getItem(key)||'null')||body;if(!b)return;
+   sessionStorage.setItem(key,JSON.stringify(b));save.disabled=preview.disabled=true;
+   const retry=()=>{save.textContent='Retry '+b.reference;save.disabled=false;msg.textContent='Uncertain result. Retry this reference or check diagnostics.'};
+   rpc(b,r=>{if(r.pending)return retry();sessionStorage.removeItem(key);preview.disabled=false;save.textContent='Confirm and record';if(r.ok)reset();msg.textContent=r.ok?'Recorded · '+r.reference:r.message},retry);
+ };
+ if(sessionStorage.getItem(key)){save.textContent='Retry '+JSON.parse(sessionStorage.getItem(key)).reference;save.disabled=false;preview.disabled=true;f.oninput=null}
+ get('refreshBooks').onclick=()=>{get('refreshInfo').textContent='Refreshing…';rpc({action:'refreshReports'},r=>get('refreshInfo').textContent=r.message,()=>get('refreshInfo').textContent='Refresh interrupted')};
+})();
+</script>
+</main>
 <script>
 (()=>{
 const $=id=>document.getElementById(id);

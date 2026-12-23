@@ -85,7 +85,8 @@ function v2FinanceRefunds_(entries,links){
   }
   return [...links.values()].filter(p=>p.supplier&&p.active&&p.amount>0);
 }
-function v2FinanceCategories_(ss){
+function v2FinanceCategories_(ss){return p2Categories_(p2OriginalCategories_(ss))}
+function p2OriginalCategories_(ss){
   const seen=new Set();
   return v2Rows_(v2Sheet_(ss,'Expense Categories'),6).filter(r=>v2Ref_(r[2])==='YES').map(r=>{
     const code=v2Ref_(r[0]),type=v2Ref_(r[4])||'OPERATING_EXPENSE';
@@ -200,6 +201,7 @@ function v2FinanceExpense_(body){return v2Lock_(body,ss=>{
   }
   const direction=v2FinanceDirection_(plan);
   if(body.direction&&direction!==body.direction)throw Error('Choose a category for this direction');
+  if(plan.some(s=>s.category==='PRIVATE_TRIP')&&!/^(Owner|Manager)$/.test(payee))throw Error('Enter Owner or Manager as recipient for personal transport.');
   const fingerprint=v2Hash_(JSON.stringify({date,payee,description,amount,account,reference,notes,plan}));
   if(prior&&String(prior[15])!==fingerprint){
     const legacy=plan.map(({category,amount})=>({category,amount}));
@@ -326,7 +328,10 @@ function v2FinanceSnapshot_(ss,period){
     c.source=entry?'Manual':c.isTransfer?'Account Transfer':c.sourceType==='CUSTOMER_PAYMENT'?'Customer Payment':'Supplier Payment';
     const link=links.get(entry?.splits[0].paymentId||c.sourceId);
     c.documents=[entry?.no,link?.name,c.isTransfer?c.sourceId:''].filter(Boolean).join(' · ');
-    if(c.adjustment){c.category='Prior-period adjustment · '+c.category;c.source='Adjustment';c.documents+=' · reversal of '+c.sourceId}
+    if(['KASBON_ADVANCE','KASBON_REPAYMENT','ACCOUNT_ADJUSTMENT'].includes(c.sourceType)){
+      c.category=c.sourceType.replace(/_/g,' ');c.categories=[c.category];c.source='Management';
+      if(c.sourceType==='ACCOUNT_ADJUSTMENT')c.adjustment=true;
+    }else if(c.adjustment){c.category='Prior-period adjustment · '+c.category;c.source='Adjustment';c.documents+=' · reversal of '+c.sourceId}
     c.manual=!!entry&&!c.adjustment;
     c.editable=entry?.status==='ACTIVE'&&entry.splits.every(s=>['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(s.type));
     c.description=entry?entry.description:c.notes||c.counterparty;

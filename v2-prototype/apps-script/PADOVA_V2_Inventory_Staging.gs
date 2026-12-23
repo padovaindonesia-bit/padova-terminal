@@ -299,7 +299,7 @@ function checkPadovaV2FourWorkbookPilot(){
   return {ok:failures.length===0,registered:checked.length+failures.length,
     checked:checked.length,failures:failures};
 }
-function v2Rows_(sheet,n){const last=sheet.getLastRow();return last<2?[]:sheet.getRange(2,1,last-1,n).getValues()}
+function v2Rows_(sheet,n){if(sheet.reportRows)return sheet.reportRows(n);const last=sheet.getLastRow();return last<2?[]:sheet.getRange(2,1,last-1,n).getValues()}
 function v2Id_(prefix){return prefix+'-'+Utilities.getUuid()}
 function v2Qty_(q){const n=Number(q);if(!Number.isFinite(n)||n<=0)throw Error('Quantity must be greater than zero');return n}
 function v2Code_(s){return String(s||'').trim().toUpperCase()}
@@ -308,6 +308,7 @@ function v2Lock_(body,action){
   if(!action){action=body;body={}}
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{
+    v2Props_().setProperty('P2_DIRTY','1');
     if(body.deviceToken)v2AuthorizeStaff_(body.deviceToken);
     const ss=v2Open_(),pending=v2Pending_();
     if(pending){
@@ -984,6 +985,9 @@ function v2OwnerBridge_(body){
   try{
     v2AuthorizeOwner_();
     if(!body||typeof body!=='object')throw Error('Invalid owner request');
+    if(body.action==='refreshReports')return refreshShadowReports();
+    if(body.action==='management')return p2Save_(body);
+    if(body.action==='previewManagement')return {ok:true,event:p2Decision_(v2Open_(),body,v2Rows_(p2Log_(),3).map(r=>JSON.parse(r[2])))};
     if(body.action==='resumePhase1')return v2Lock_(body,()=>({ok:true,duplicate:true}));
     if(body.action==='closeThrough')return v2Lock_(body,ss=>v2Close_(ss,body));
     if(body.action==='editDispatch'||body.action==='cancelDispatch')return v2Lock_(body,ss=>v2EditDispatch_(ss,body));
@@ -1348,7 +1352,7 @@ function reconcileShadowPreDispatchDeliveries(){
 
 // One write-ahead plan per script lock. Publish the marker only after every
 // fragment is durable. Never accept a plan, row number or actor from the client.
-const V2_RELEASE='shadow-phase1.1', V2_PLAN='P1_WRITE', V2_CLOSE='P1_CLOSE';
+const V2_RELEASE='shadow-phase2b.1', V2_PLAN='P1_WRITE', V2_CLOSE='P1_CLOSE';
 function v2Props_(){return PropertiesService.getScriptProperties()}
 function v2RequestHash_(b){
   return v2Hash_(JSON.stringify(b,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?
@@ -1376,7 +1380,7 @@ function v2Prepare_(ss,body,plan){
   return v2Replay_(ss,v2Pending_());
 }
 function v2Replay_(ss,p){
-  const result=p.kind==='receipt'?v2PostReceipt_(ss,p):p.kind==='order'?v2PostOrder_(ss,p):p.kind==='dispatch'?v2PostEdit_(ss,p):v2PostVoid_(ss,p);
+  const result=p.kind==='management'?p2Post_(ss,p):p.kind==='receipt'?v2PostReceipt_(ss,p):p.kind==='order'?v2PostOrder_(ss,p):p.kind==='dispatch'?v2PostEdit_(ss,p):v2PostVoid_(ss,p);
   SpreadsheetApp.flush();
   const props=v2Props_(),count=JSON.parse(props.getProperty(V2_PLAN)).count;
   props.deleteProperty(V2_PLAN);
@@ -1517,4 +1521,380 @@ function v2PostEdit_(ss,p){
   }
   if(p.updates.some(u=>u.delta>0))v2InvoiceAfterDispatch_(ss,p.soId);
   return {ok:true};
+}
+
+// Approved descriptions and aliases only. No preview transactions.
+const P2_GUIDE=[
+["DAILY", "Harian · Uang makan", "Staff pay & welfare", "Operating", "Daily staff payment. Harian staff, uang makan harian."],
+["WEEKLY", "Mingguan · Transport", "Staff pay & welfare", "Operating", "Fixed weekly staff payment. Mingguan staff, uang transport."],
+["SALARY", "Bulanan · Staff", "Staff pay & welfare", "Operating", "Monthly staff salaries. Gaji staff, bulanan karyawan."],
+["MGMT_PAY", "Management salary", "Staff pay & welfare", "Operating", "Fixed manager salary. Gaji manager, bulanan manager."],
+["OVERTIME", "Overtime", "Staff pay & welfare", "Operating", "Hourly overtime. Lembur per jam."],
+["THR", "THR", "Staff pay & welfare", "Operating", "Tunjangan Hari Raya."],
+["BONUS", "Bonuses & incentives", "Staff pay & welfare", "Operating", "Bonus, insentif, tips staff."],
+["ALLOWANCE", "Other fixed allowances", "Staff pay & welfare", "Operating", "Other agreed tunjangan. Excludes harian and mingguan."],
+["WELFARE", "Staff welfare", "Staff pay & welfare", "Operating", "Kopi staff, teh, gula, refill galon, shared meals and workplace snacks."],
+["UNIFORM", "Uniforms & equipment", "Staff pay & welfare", "Operating", "Kaos seragam, jaket, ID card, protective equipment."],
+["BPJS", "BPJS", "Staff pay & welfare", "Operating", "Employer contribution when applicable."],
+["PIECE", "Piecework", "Production", "Operating", "Borongan, komisi jahit paid to internal staff."],
+["PROD_SUPPLY", "Production supplies", "Production", "Operating", "Lem kasur, jarum, benang used directly and not tracked in inventory."],
+["MACHINE", "Machine maintenance", "Production", "Operating", "Oli mesin, servis mesin jahit, spare parts for routine repairs."],
+["MAKLON", "Maklon", "Production", "Operating", "External sewing, quilting or embroidery service."],
+["FUEL", "Fuel", "Transport & delivery", "Operating", "Bensin motor, bensin mobil, solar for business trips."],
+["TOLL", "Parking & tolls", "Transport & delivery", "Operating", "Parkir, tol, actual e-money charges."],
+["DELIVERY", "Delivery & courier", "Transport & delivery", "Operating", "Ongkir, Lalamove, Grab delivery, ekspedisi."],
+["VEHICLE", "Vehicle maintenance", "Transport & delivery", "Operating", "Ban motor, oli motor, servis mobil, cuci mobil."],
+["VEH_DOC", "Vehicle administration", "Transport & delivery", "Operating", "STNK, pajak kendaraan for business vehicles."],
+["LOAD", "Loading & unloading", "Transport & delivery", "Operating", "Bongkar muat, uang kuli."],
+["POWER", "Business utilities", "Office & premises", "Operating", "PLN kantor, PAM kantor, listrik pabrik, air, gas. One category for all business premises."],
+["INTERNET", "Internet & communication", "Office & premises", "Operating", "Biznet, pulsa, kuota supir, telepon."],
+["SUPPLIES", "Office supplies & printing", "Office & premises", "Operating", "ATK, materai, cetak nota, laminating."],
+["CLEAN", "Cleaning & sanitation", "Office & premises", "Operating", "Sabun, handwash, Porstex, sapu."],
+["REPAIRS", "Premises maintenance", "Office & premises", "Operating", "Perbaikan kantor, servis AC, plumbing."],
+["SECURITY", "Environmental & security fees", "Office & premises", "Operating", "Iuran lingkungan, keamanan, sampah."],
+["SOFTWARE", "Software & subscriptions", "Office & premises", "Operating", "Business apps, software, cloud storage."],
+["MARKETING", "Advertising", "Sales & marketing", "Operating", "Shopee Ads, Instagram Ads, paid promotions."],
+["MARKET_FEE", "Marketplace fees", "Sales & marketing", "Operating", "Marketplace commissions and platform fees. Check fees deducted at settlement."],
+["PROMO", "Promotional merchandise", "Sales & marketing", "Operating", "Tote bag, mug, kartu pelanggan and giveaways."],
+["SAMPLE", "Samples & product development", "Sales & marketing", "Operating", "Sample kain, prototype, trial products."],
+["CREATIVE", "Creative production", "Sales & marketing", "Operating", "Foto produk, design and video."],
+["EXHIBIT", "Exhibitions & events", "Sales & marketing", "Operating", "Bazaar, pameran, booth rental."],
+["BANK_FEES", "Bank charges", "Finance & administration", "Non-operating", "Admin bank, transfer fees."],
+["INTEREST", "Loan interest", "Finance & administration", "Non-operating", "Bunga pinjaman. Split principal from interest."],
+["TAX", "Business taxes & levies", "Finance & administration", "Operating", "Business taxes and levies for review. Vehicle tax has its own entry."],
+["PROFESSIONAL", "Professional services", "Finance & administration", "Operating", "Accounting, legal and consulting fees."],
+["OTHER", "Other business expense", "Finance & administration", "Operating", "Miscellaneous, lain-lain. Enter a specific reason and review monthly."],
+["HOME_MONTH", "Monthly household allocation", "Personal & Household", "Personal", "Bulanan rumah, bulanan PIK, bulanan Madam. Track the allocation once."],
+["HOME_UTILITY", "Residential utilities", "Personal & Household", "Personal", "PLN PIK, PAM PIK, listrik rumah, air rumah paid separately by PADOVA."],
+["HOME_REPAIR", "Household maintenance", "Personal & Household", "Personal", "Perbaikan rumah, residential maintenance."],
+["HOME_SUPPLY", "Household supplies", "Personal & Household", "Personal", "Belanja rumah, household purchases."],
+["BOSS", "Owner personal expenses", "Personal & Household", "Personal", "Boss expenses, boss medicine, haircut, personal purchases."],
+["MANAGER", "Manager personal expenses", "Personal & Household", "Personal", "Manager expenses covered separately. Salary deductions go through Staff Advances."],
+["PRIVATE_TRIP", "Personal transport", "Personal & Household", "Personal", "Bensin pribadi, parkir pribadi. Identify the beneficiary."],
+["GUIDE_46", "Staff advances", "Use another workflow", "Guide", "Kasbon or personal costs recoverable from salary. Record the advance and link actual repayments."],
+["GUIDE_47", "Purchasing", "Use another workflow", "Guide", "Tracked materials or packaging such as Dacron, padding or labels. Match to Goods Receipts."],
+["GUIDE_48", "Supplier payments", "Use another workflow", "Guide", "Pelunasan supplier, bayar utang supplier. Link to the original purchase."],
+["GUIDE_49", "Account transfer", "Use another workflow", "Guide", "Top-up kas or movement between tracked accounts. No consolidated external flow."],
+["GUIDE_50", "Reconcile account", "Use another workflow", "Guide", "Selisih kas kurang or lebih. Check the source before adjusting."],
+["GUIDE_51", "Other transactions", "Use another workflow", "Guide", "Loan principal, loans received, owner funding, withdrawals and asset purchases. Choose the specific type."],
+["GUIDE_52", "Reimbursement", "Check the purpose first", "Guide", "Reimburse, penggantian biaya. Identify the purchase and check for a previous entry."],
+["GUIDE_53", "Card settlement", "Check the purpose first", "Guide", "CC Boss, credit card, kartu kredit. Separate personal and business charges. Check for costs already recorded."],
+["GUIDE_54", "E-money top-up", "Check the purpose first", "Guide", "Top-up Flazz or top-up e-money. Check whether actual usage is tracked to avoid counting both."],
+["GUIDE_55", "Shared vehicle", "Check the purpose first", "Guide", "Bensin Creta or parkir Creta. Confirm business or personal use."],
+["GUIDE_56", "Meals & snacks", "Check the purpose first", "Guide", "Manager snack, manager lunch. Confirm workplace benefit, personal purchase or salary deduction."],
+["GUIDE_SALES", "Customer receipts", "Use another workflow", "Guide", "Sales Order deposit or Receive Payments. Never enter twice."]
+];
+// Reporting projections use the same fulfillment, allocations and A/P functions as the app.
+const P2_NAMES={'PADOVA-CASH':'KAS PADOVA','PADOVA-BANK-A':'Manager Account','PADOVA-BANK-B':'Owner Account'};
+function p2Name_(id,name){return P2_NAMES[id]||name||id}
+function p2Categories_(categories){
+  const map=new Map(categories.map(c=>[c.code,c]));
+  for(const [code,name,group,kind] of P2_GUIDE){
+    if(kind==='Guide')continue;
+    const old=map.get(code);
+    if(old){if(!old.historical)old.name=name;continue}
+    if(['SALARY','WELFARE','DELIVERY','POWER','INTERNET','SUPPLIES','REPAIRS','MARKETING','BANK_FEES','INTEREST','TAX','OTHER'].includes(code))continue;
+    map.set(code,{code,name:(kind==='Personal'?'Personal · ':'')+name,type:kind==='Personal'?'OTHER_CASH_OUTFLOW':'OPERATING_EXPENSE',historical:false,direction:'OUT'});
+  }
+  return [...map.values()];
+}
+function p2Group_(list,key){
+  const m=new Map();
+  for(const row of list){const k=key(row);if(!m.has(k))m.set(k,[]);m.get(k).push(row)}
+  return m;
+}
+function p2Date_(v){return v?v2FinanceDate_(v):''}
+function p2Month_(date){return p2Date_(date).slice(0,7)}
+function p2Key_(...fields){return JSON.stringify(fields.map(x=>String(x||'').trim().replace(/\s+/g,' ').toUpperCase().replace(/\s*×\s*/g,'X')))}
+function p2Delta_(n,prev){return n===''||prev==null||prev===''?['','','']:[prev,n-prev,prev?(n-prev)/prev:'']}
+function p2Level_(n){return n>4000000?'Override required':n>3000000?'Extra review':'Normal review'}
+function p2Loan_(debt,limit,rate,ask,total,skip){
+  const next=debt+ask,company=total+ask;
+  return [limit===''?'':limit-debt,next,total,company,p2Level_(company),limit===''?'No limit approved':next>limit?'Over limit':'Within limit',
+    next&&rate?Math.ceil(next/rate)+Number(skip):next?'':0,skip?0:Math.min(debt,rate),next&&rate?(next%rate||rate):0];
+}
+function p2Reports_(ss,events=[],minimums=[]){
+  const result=[],today=v2Date_(),month=today.slice(0,7);
+  function add(book,title,headers,dateIndex,rows){
+    const cols=headers.split('|');
+    for(const row of rows)if(row.length!==cols.length)throw Error(title+' width '+row.length);
+    result.push({book,title,cols,dateIndex,rows});
+  }
+  const raw=(name,w)=>v2Rows_(v2Sheet_(ss,name),w).filter(x=>x[0]);
+  const items=raw('Item Master',9),master=new Map(items.map(r=>[String(r[0]),r])),name=c=>master.get(String(c))?.[1]||'Check code';
+  if(master.size!==items.length)throw Error('Duplicate catalog code');
+  const all=v2AllDispatchStats_(ss),orders=v2SOSnapshot_(ss,all,items).orders.reverse().sort((a,b)=>a.date.localeCompare(b.date));
+  const bills=v2SupplierBills_(ss),billMap=new Map(bills.map(b=>[b.key,b]));
+  const inv=new Map(v2InvoiceRows_(ss).map(r=>[r[2],r]));
+  const pm=new Map(v2PayRows_(ss).filter(r=>r[11]==='ACTIVE').map(r=>[r[0],r])),paid=new Map();
+  for(const r of v2PayAllocationRows_(ss)){
+    const pay=pm.get(r[1]);if(!pay||+r[5]!==+pay[12])continue;
+    const a=paid.get(r[2])||[0,0];a[1]+=+r[4];if(pay[9]==='DP')a[0]+=+r[4];paid.set(r[2],a);
+  }
+  const sales=[],summary=[],deliveries=[],prices=[],reservations=[],previous=new Map(),reserved=new Map();
+  const bySO=p2Group_(all.dispatches.filter(d=>d.posted&&!d.cancelled&&d.net>0),d=>d.soId);
+  for(const o of orders){
+    const ds=bySO.get(o.id)||[],i=inv.get(o.id)||[],[dp,amount]=paid.get(o.id)||[0,0];
+    const cancelled=o.status==='CANCELLED',due=cancelled?0:(i[9]?JSON.parse(i[9]).grandTotal:o.grandTotal)-amount;
+    const pay=cancelled?'Cancelled':due<0?'Review':!due?'Paid':amount?'Partial':'Unpaid';
+    const status=(qty,s)=>cancelled?'Cancelled':qty===s?'Delivered':s?'Partial':'Pending';
+    const documents=[...new Set([o.notes,...ds.map(d=>d.sjNo)].flatMap(t=>String(t||'').match(/\b\d{6}\b/g)||[]))];
+    const paper=documents.length===1?documents[0]:'Review · '+(documents.join(', ')||o.notes||'missing');
+    const dates=i[4]?p2Date_(i[4]):'';
+    summary.push([o.no,o.customer,o.date,o.grandTotal,dp,amount,due,pay,status(o.items.reduce((n,l)=>n+l.qty,0),o.items.reduce((n,l)=>n+l.shipped,0)),o.status,paper,o.notes,i[1],dates,o.id]);
+    for(const l of o.items){
+      const outstanding=cancelled?0:l.remaining;
+      sales.push([o.no,o.customer,o.date,l.itemCode,l.itemName,l.notes,l.qty,l.price,l.adjustment,l.lineTotal,l.shipped,outstanding,status(l.qty,l.shipped),pay,paper,o.notes,l.adjustmentReason,l.id]);
+      const refs=ds.filter(d=>d.soLineId?d.soLineId===l.id:d.itemCode===l.itemCode);
+      deliveries.push([o.no,o.customer,l.itemName,l.notes,l.qty,l.shipped,outstanding,refs.map(d=>p2Date_(d.date)+' × '+d.net).join('\n')||(l.historicalQty?'Historical · date unknown':''),paper,refs.map(d=>d.sjNo).join('\n'),i[1],dates,o.date,o.notes,l.id]);
+      if(o.status!=='CONFIRMED')continue;
+      const key=p2Key_(o.customer,l.itemCode,l.notes,l.unit);
+      prices.push([o.customer,l.itemName,l.notes,o.date,l.qty,l.price,...p2Delta_(l.price,previous.get(key)),l.adjustment,l.adjustmentReason|| (l.adjustment?'Review':'Agreed'),o.no,i[1],l.itemCode,key,l.id]);
+      previous.set(key,l.price);
+      if(outstanding>0){
+        reserved.set(l.itemCode,(reserved.get(l.itemCode)||0)+outstanding);
+        reservations.push([l.itemCode,l.itemName,o.no,o.customer,l.notes,l.qty,l.shipped,outstanding,l.unit,l.shipped?'Partial':'Reserved',o.date,l.id]);
+      }
+    }
+  }
+  for(const r of prices)r[14]=previous.get(r[14]);
+  add('sales','Items & Prices','SO number|Customer|Order date|Code|Product|Specification|Qty|Unit price|Adjustment|Line total|Delivered|Outstanding|Delivery|Payment|Nota|Order notes|Reason|Line ID',2,sales.reverse());
+  add('sales','Orders & Payments','SO number|Customer|Order date|Order total|Deposit|Paid|Remaining|Payment|Delivery|SO status|Nota|Order notes|Invoice|Invoice date|Order ID',2,summary.reverse());
+  add('sales','Delivery & References','SO number|Customer|Product|Specification|Ordered|Delivered|Outstanding|Delivery dates × qty|Nota|Surat Jalan|Invoice|Invoice date|Order date|Notes|Line ID',12,deliveries.reverse());
+  add('sales','Customer Prices','Customer|Product|Specification|Order date|Qty|Unit price|Previous|Change|Change %|Adjustment|Reason|SO number|Invoice|Code|Latest price|Line ID',3,prices.reverse());
+  const state=v2OwnerData_(ss),costs=[],gr=[],receiptDate=new Map(raw('Goods Receipts',12).map(r=>[r[0],p2Date_(r[1])]));
+  for(const p of state.purchases.sort((a,b)=>a.invoiceDate.localeCompare(b.invoiceDate))){
+    const bill=billMap.get(v2SupplierKey_(p.supplier,p.invoice));
+    for(const l of p.lines||[p]){
+      const key=p2Key_(p.supplier,l.itemCode,l.supplierUnit),matched=l.allocations.reduce((n,a)=>n+Number(a.qty),0),left=l.stockQty-matched;
+      const status=left<0?'Review':left===0?'Matched':matched?'Partial':'Pending';
+      costs.push([p.invoice,p.supplier,p.invoiceDate,l.itemCode,name(l.itemCode),l.supplierQty,l.supplierUnit,l.stockQty,l.stockUnit,l.unitCost,...p2Delta_(l.unitCost,previous.get(key)),l.subtotal??p.invoiceAmount,status,bill?.status,l.lineId||p.id,p.id]);
+      if(l.unitCost!=='')previous.set(key,l.unitCost);
+      gr.push([p.invoice,p.supplier,name(l.itemCode),l.stockQty,matched,left,l.stockUnit,status,l.allocations.map(a=>a.receiptId+' × '+a.qty).join('\n'),l.allocations.map(a=>receiptDate.get(a.receiptId)).join('\n'),p.invoiceDate,l.itemCode,l.lineId||p.id]);
+    }
+  }
+  for(const r of state.receipts)if(r.availableQty>0)gr.push([r.supplierDoc,'',name(r.itemCode),'','','',r.unit,'Unallocated',r.id+' × '+r.availableQty,receiptDate.get(r.id),'',r.itemCode,'']);
+  add('purchasing','Items & Costs','Supplier invoice|Supplier|Invoice date|Code|Material|Purchase qty|Purchase unit|Production qty|Production unit|Unit cost|Previous|Change|Change %|Line total|Receipt|Payment|Line ID|Purchase ID',2,costs.reverse());
+  add('purchasing','Invoices & Payments','Supplier invoice|Supplier|Invoice date|Due date|Invoice total|Paid|Remaining|Payment|Overdue|Purchase ID|Terms|Bill ID',2,bills.map(b=>[b.invoice,b.supplier,b.date,b.dueDate,b.complete?b.total:'',b.paid,b.outstanding,b.status,b.status==='OVERDUE'?'Overdue':'',b.purchaseIds.join(', '),b.termsNote,b.key]).reverse());
+  add('purchasing','Receipt Matching','Supplier invoice|Supplier|Material|Expected|Matched|Unmatched|Unit|Status|Receipts × qty|Receipt dates|Invoice date|Code|Line ID',10,gr.reverse());
+  const moves=[],stats=new Map(),mins=new Map(minimums.map(r=>[r[0],r[1]]));
+  for(const m of raw('Stock Movements',12).filter(m=>m[10]==='POSTED').sort((a,b)=>p2Date_(a[2]).localeCompare(p2Date_(b[2])))){
+    const code=m[3],s=stats.get(code)||[0,0],incoming=m[5]==='IN';s[incoming?0:1]+=+m[6];stats.set(code,s);
+    moves.push([p2Date_(m[2]),code,name(code),m[4],m[8],m[7],incoming?m[6]:0,incoming?0:m[6],(+master.get(code)?.[4]||0)+s[0]-s[1],m[9],m[11],m[0]]);
+  }
+  const stock=items.map(([code,label,type,unit,opening])=>{
+    const [ins,outs]=stats.get(code)||[0,0],physical=(+opening||0)+ins-outs,held=reserved.get(code)||0,free=physical-held,min=mins.get(code)??'';
+    return [code,label,type,unit,+opening||0,ins,outs,physical,held,free,min,free<0?'Shortage':!physical?'Empty':free===0||min!==''&&free<=min?'Low stock':'OK'];
+  });
+  add('inventory','Stock Overview','Code|Item|Classification|Unit|Opening|In|Out|On hand|Reserved|Available|Minimum|Status',-1,stock);
+  add('inventory','Movement History','Date|Code|Item|Movement|Source|Unit|In|Out|Running qty|Recorded by|Correction or note|Movement ID',0,moves.reverse());
+  add('inventory','Reservations','Code|Item|SO number|Customer|Specification|Ordered|Delivered|Reserved|Unit|Status|Order date|Line ID',10,reservations);
+  p2Finance_(ss,events,add,month);
+  return result;
+}
+function p2Ledger_(ss){
+  const cash=v2Rows_(v2Sheet_(ss,'Cash Book'),12).filter(r=>r[10]==='POSTED');
+  const original=new Map(cash.filter(c=>!String(c[6]).includes('_VOID')).map(c=>[c[7],p2Date_(c[2])]));
+  const reversed=new Set(cash.filter(c=>String(c[6]).includes('_VOID')&&original.get(c[7])===p2Date_(c[2])).map(c=>c[7]));
+  return cash.filter(c=>!reversed.has(c[7])).sort((a,b)=>p2Date_(a[2]).localeCompare(p2Date_(b[2])));
+}
+function p2Accounts_(ss){
+  return new Map(v2Rows_(v2Sheet_(ss,'Payment Accounts'),7).filter(a=>a[0]).map(a=>{
+    const verified=a[6]==='VERIFIED'&&a[4]&&Number.isFinite(a[5]);
+    return [a[0],{name:p2Name_(a[0],a[1]),start:verified?p2Date_(a[4]):'',opening:verified?a[5]:'',in:0,out:0,transfer:0,adjust:0,net:0,active:a[3]==='YES'}];
+  }));
+}
+function p2Finance_(ss,events,add,month){
+  const acc=p2Accounts_(ss),links=v2FinanceLinks_(ss),cash=[],business=[],personal=[],allocations=[];
+  const entries=new Map(v2FinanceExpenseRows_(ss).map(r=>[r[0],r]));
+  const guide=new Map(P2_GUIDE.map(r=>[r[0],r])),categories=new Map(v2FinanceCategories_(ss).map(c=>[c.code,c.name]));
+  for(const c of p2Ledger_(ss)){
+    const date=p2Date_(c[2]),a=acc.get(c[3]),type=c[6],id=c[7],sign=c[4]==='IN'?1:-1,value=sign*c[5];
+    if(!a)throw Error('Unknown Cash Book account '+c[3]);
+    const transfer=type.startsWith('TRANSFER_'),voided=type.includes('_VOID'),adjust=voided||type==='ACCOUNT_ADJUSTMENT',e=entries.get(id);
+    const applicable=!a.start||date>=a.start;
+    if(applicable){
+      a.net+=value;
+      if(adjust)a.adjust+=value;else if(transfer)a.transfer+=value;else if(sign>0)a.in+=value;else a.out-=value;
+    }
+    const ref=[e?.[1],links.get(id)?.name,c[9]].filter(Boolean).join(' · ')||id;
+    cash.push([date,a.name,type,e?.[5]||c[11]||c[8],ref,sign>0?value:0,sign<0?-value:0,applicable&&a.start?a.opening+a.net:'',applicable?a.net:'',adjust?'Adjustment':transfer?'Internal':'External',c[0],id]);
+    if(!e)continue;
+    const splits=v2FinanceSavedPlan_(e);
+    for(const l of splits){
+      const info=guide.get(l.category),label=info?.[1]||categories.get(l.category)||l.category,n=l.amount*(voided?-1:1);
+      const businessLine=['OPERATING_EXPENSE','NON_OPERATING_EXPENSE'].includes(l.type);
+      const personalLine=info?.[3]==='Personal'&&l.type==='OTHER_CASH_OUTFLOW';
+      const group=personalLine?(l.category==='BOSS'?'Owner':l.category==='MANAGER'?'Manager':l.category==='PRIVATE_TRIP'?e[4]:'Household'):info?.[2]||'Legacy · review';
+      const review=businessLine&&(!info||['OTHER','UNCATEGORIZED'].includes(l.category)||/\b(pik|madam|boss|pribadi|kasbon|manager|rumah)\b/i.test(e[5]+' '+e[9]))?'Review':'';
+      const row=[date,e[1],e[5],group,label,a.name,n,l.type,review,e[8],e[4],e[6],e[0]];
+      if(businessLine)business.push(row);else if(personalLine)personal.push(row);
+      allocations.push([date,e[1],e[5],label,l.type,n,e[6],a.name,e[4],e[8],e[9],e[0]]);
+    }
+  }
+  add('finance','Cash Register','Date|Account|Transaction type|Description|Reference|Money in|Money out|Running balance|Running movement|Flow|Cash ID|Source ID',0,cash.reverse());
+  add('finance','Account Balances','Account|Opening date|Verified opening|External in|External out|Net transfers|Adjustments|Net movement|Closing balance|Basis',-1,[...acc.values()].map(a=>[a.name,a.start,a.opening,a.in,a.out,a.transfer,a.adjust,a.net,a.start?a.opening+a.net:'',a.start?'Verified opening':'Movement only']));
+  const suffix='|Category|Account|Amount|Classification|Check|Reference|Recipient|Receipt total|Source ID';
+  add('finance','Business Expenses','Date|Expense no|Description|Group'+suffix,0,business.reverse());
+  add('finance','Personal & Household','Date|Expense no|Description|Beneficiary'+suffix,0,personal.reverse());
+  add('finance','Receipt Detail','Date|Expense no|Description|Category|Classification|Amount|Receipt total|Account|Recipient|Reference|Notes|Source ID',0,allocations.reverse());
+  add('finance','Category Guide','Code|Category|Group|Treatment|Description and search terms',-1,P2_GUIDE);
+  const cats=[...new Map([...P2_GUIDE.filter(l=>l[3]!=='Guide').map(l=>[l[1],l[3]]),...business.map(l=>[l[4],l[7]==='OPERATING_EXPENSE'?'Operating':'Non-operating']),...personal.map(l=>[l[4],'Personal'])])];
+  add('finance','Monthly Comparison','Category|Classification|Previous|Current|Change|Change %|Trend',-2,cats.map(r=>r.concat(['','','','',''])));
+  const logs=events.map(r=>JSON.parse(r[2]));
+  add('finance','Account Checks','Date|Account|System|Counted|Difference|Reason|Decision|Adjustment ID|Recorded by|Timestamp|Reference',0,logs.filter(x=>x.action==='reconcile').map(x=>[x.date,x.name,x.system,x.amount,x.delta,x.reason,x.decision,x.cash?x.id:'',x.actor,x.stamp,x.ref]).reverse());
+  const team=p2Team_(logs),total=[...team.values()].reduce((n,x)=>n+x.debt,0);
+  const loans=[...team.values()].map(x=>{
+    const skip=x.defer.has(month),ask=x.ask||0,p=p2Loan_(x.debt,x.limit,x.rate,ask,total,skip);
+    return [x.staff,x.limit,x.debt,p[0],x.rate,ask,p[1],p[2],p[3],p[4],p[5],p[6],skip?'Deferred':'Scheduled',p[7],p[8],x.decision,x.reason];
+  });
+  add('finance','Kasbon','Staff|Limit|Outstanding|Allowance|Deduction|Requested|Projected|Company before|Company after|Review|Individual|Months left|This month|Next deduction|Final deduction|Decision|Reason',-1,loans);
+  add('finance','Kasbon History','Date|Staff|Action|Amount|Principal after|Company before|Company after|Decision|Reason|Applies to|Account|Reference|Recorded by|Timestamp|Event ID',0,logs.filter(x=>x.staff).map(x=>[x.date,x.staff,x.action,x.amount,x.after,x.before,x.projected,x.decision,x.reason,x.month,x.name,x.ref,x.actor,x.stamp,x.id]).reverse());
+}
+function p2Team_(logs){
+  const team=new Map();
+  for(const e of logs){
+    if(!e.staff)continue;
+    const key=v2Ref_(e.staff),x=team.get(key)||{staff:e.staff,limit:'',rate:0,debt:0,defer:new Set(),paid:new Set()};
+    if(e.action==='terms'){x.limit=e.amount;x.rate=e.rate}
+    if(e.action==='request')x.ask=e.amount;
+    if(e.action==='disburse'){x.debt+=e.amount;x.ask=0}
+    if(['repay','deduct'].includes(e.action)){x.debt-=e.amount;if(e.action==='deduct')x.paid.add(e.month)}
+    if(e.action==='defer')x.defer.add(e.month);
+    if(e.action==='decline')x.ask=0;
+    x.reason=e.reason;x.decision=e.decision;team.set(key,x);
+  }
+  return team;
+}
+function p2Log_(){return SpreadsheetApp.openById(V2_SPLIT_BOOK_IDS.finance).getSheetByName('Management Events')}
+function p2Decision_(ss,b,logs){
+  const action=b.kind,staff=action==='reconcile'?'':v2SafeText_(b.staff,80),date=v2Date_(b.date),month=date.slice(0,7);
+  if(action==='reconcile'&&String(b.amount??'').trim()==='')throw Error('Enter the actual counted amount');
+  if(!b.date||date>v2Date_()||month<=v2Closed_()||!b.confirm)throw Error('Confirm the decision and use an open date through today.');
+  const ref=v2SafeText_(b.reference,90),reason=v2SafeText_(b.reason,220);
+  if(!ref||!reason||logs.some(e=>v2Ref_(e.ref)===v2Ref_(ref)))throw Error('Use a unique reference and explain the decision.');
+  const a=p2Accounts_(ss).get(b.accountId);
+  const e={id:'MGT-'+v2ValidRequest_(b.requestId),action,staff,date,month,ref,reason,amount:action==='defer'||action==='decline'?0:v2PayAmount_(b.amount,'amount',['terms','reconcile'].includes(action)),actor:V2_OWNER_EMAIL,stamp:Utilities.formatDate(new Date(),'Asia/Jakarta','yyyy-MM-dd HH:mm:ss'),decision:action};
+  if(action==='reconcile'){
+    if(!a?.active||!a.start||date<a.start)throw Error('A verified opening is required. No adjustment posted.');
+    const system=p2Ledger_(ss).filter(c=>c[3]===b.accountId&&p2Date_(c[2])>=a.start&&p2Date_(c[2])<=date).reduce((n,c)=>n+(c[4]==='IN'?1:-1)*c[5],a.opening);
+    e.system=system;e.delta=e.amount-system;e.decision=b.adjust?'Approved adjustment':'Checked only';
+    if(b.adjust&&e.delta)e.cash='ACCOUNT_ADJUSTMENT';
+    if(b.unexplained)e.reason='Unexplained discrepancy · '+reason;
+  }else{
+    if(!staff||!['terms','request','decline','disburse','repay','defer','deduct'].includes(action))throw Error('Choose a staff member and valid activity');
+    const team=p2Team_(logs),x=team.get(v2Ref_(staff)),before=[...team.values()].reduce((n,s)=>n+s.debt,0);
+    if(logs.some(l=>v2Ref_(l.staff)===v2Ref_(staff)&&l.date>date))throw Error('Use chronological staff events');
+    if(!x&&action!=='terms')throw Error('Record approved terms first');
+    e.before=before;e.projected=before;e.after=x?.debt||0;
+    if(action==='terms'){e.rate=v2PayAmount_(b.rate,'agreed deduction');e.decision='Terms approved'}
+    if(['disburse','request'].includes(action)){
+      e.projected+=e.amount;e.decision=p2Level_(e.projected);
+      e.individual='Allowance '+(x.limit-x.debt)+' · Projected '+(x.debt+e.amount)+(x.debt+e.amount>x.limit?' · Over limit':' · Within limit');
+      if(action==='disburse'){
+        if(x.ask!==e.amount||x.debt+e.amount>x.limit)throw Error('A matching request and sufficient individual limit are required.');
+        if(e.projected>3000000&&!b.reviewed)throw Error('Additional management review required');
+        if(e.projected>4000000&&!b.override)throw Error('Explicit override with justification required');
+        e.decision=e.projected>4000000?'Override approved':'Approved';e.cash='KASBON_ADVANCE';e.delta=-e.amount;e.after+=e.amount;
+      }else if(x.ask)throw Error('Resolve prior request first');
+    }
+    if(action==='decline'&&!x.ask)throw Error('No open request');
+    if(action==='deduct'||action==='defer'){
+      if(x.defer.has(month)||x.paid.has(month)||!x.debt)throw Error('No deduction due this month');
+      if(action==='deduct'&&e.amount!==Math.min(x.rate,x.debt))throw Error('Confirm the scheduled deduction capped at remaining principal');
+    }
+    if(action==='repay'||action==='deduct'){
+      if(e.amount>x.debt)throw Error('Repayment exceeds outstanding advance');
+      e.after-=e.amount;e.projected-=e.amount;
+      if(action==='repay'){e.cash='KASBON_REPAYMENT';e.delta=e.amount}
+    }
+  }
+  if(e.cash||action==='reconcile'){
+    if(!a?.active)throw Error('Choose an active account');
+    e.account=b.accountId;e.name=a.name;
+  }
+  return e;
+}
+function p2Post_(ss,p){
+  const e=p.event,sh=p2Log_();
+  if(!v2Rows_(sh,3).some(r=>r[0]===e.id))sh.appendRow([e.id,p.hash,JSON.stringify(e)]);
+  if(e.cash)v2PayCash_(ss,p.body.requestId,e.date,e.account,e.delta>0?'IN':'OUT',Math.abs(e.delta),e.cash,e.id,e.staff||'Management',e.ref,e.reason);
+  return {ok:true,reference:e.ref};
+}
+function p2Save_(body){return v2Lock_(body,ss=>{
+  const rows=v2Rows_(p2Log_(),3),req=v2ValidRequest_(body.requestId),existing=rows.find(r=>r[0]==='MGT-'+req);
+  if(existing){
+    if(existing[1]!==v2RequestHash_(body))throw Error('Changed request');
+    return {ok:true,duplicate:true,reference:JSON.parse(existing[2]).ref};
+  }
+  const event=p2Decision_(ss,body,rows.map(r=>JSON.parse(r[2])));
+  const x=event;if(body.expected!==JSON.stringify([x.before,x.projected,x.after,x.system,x.delta,x.individual]))throw Error('Review again before confirming');
+  if(event.cash&&v2Rows_(v2Sheet_(ss,'Cash Book'),12).some(c=>c[1]===req||v2Ref_(c[9])===v2Ref_(event.ref)))throw Error('Cash reference already in use');
+  return v2Prepare_(ss,body,{kind:'management',event});
+})}
+
+// Only refresh pinned report caches. Selectors and transaction tables are never written.
+function p2Cache_(r){
+  return r.rows.map(row=>{
+    const month=r.dateIndex<0?'All':p2Month_(row[r.dateIndex]);
+    const terms='v '+row.join(' ').toLowerCase().replace(/ /g,'');
+    return row.map(v=>v==null?'':typeof v==='string'&&/^[=+'@-]|^\d+$/.test(v)?"'"+v:v).concat([month,terms]);
+  });
+}
+function p2Read_(books){
+  const memo=new Map();
+  return {getSheetByName:name=>{
+    if(!memo.has(name)){
+      const sheet=books[V2_SPLIT_SHEET_GROUPS[name]].getSheetByName(name);
+      const values=sheet.getDataRange().getValues().slice(1);
+      memo.set(name,{reportRows:n=>values.map(r=>Array.from({length:n},(_,i)=>r[i]??''))});
+    }
+    return memo.get(name)
+  }};
+}
+function refreshShadowReports(){
+  v2AuthorizeOwner_();
+  return p2Refresh_();
+}
+function pollShadowReports(e){
+  if(!e?.triggerUid||Session.getEffectiveUser().getEmail()!==V2_OWNER_EMAIL)v2AuthorizeOwner_();
+  const props=v2Props_();
+  if(props.getProperty('P2_DIRTY')||props.getProperty('P2_DAY')!==v2Date_())return p2Refresh_();
+}
+function p2Refresh_(){
+  const mutex=LockService.getUserLock(),props=v2Props_();
+  if(!mutex.tryLock(100))throw Error('Reports are being refreshed');
+  try{
+    const books={};
+    for(const k of Object.keys(V2_SPLIT_BOOK_IDS))books[k]=SpreadsheetApp.openById(V2_SPLIT_BOOK_IDS[k]);
+    const journal=books.finance.getSheetByName('Management Events'),mins=books.inventory.getSheetByName('Stock Minimums');
+    if(journal.getSheetId()!==2623199||mins.getSheetId()!==2623198)throw Error('Check report configuration');
+    const lock=LockService.getScriptLock();lock.waitLock(18000);
+    let reports;
+    try{
+      if(v2Pending_())throw Error('Finish pending transaction first');
+      props.deleteProperty('P2_DIRTY');
+      reports=p2Reports_(p2Read_(books),v2Rows_(journal,3),v2Rows_(mins,2).filter(r=>r[0]&&Number.isFinite(r[1])&&r[1]>=0));
+    }finally{lock.releaseLock()}
+    const stamp=Utilities.formatDate(new Date(),'Asia/Jakarta','dd MMM yyyy HH:mm')+' WIB';
+    reports.forEach((r,i)=>{
+      const sh=books[r.book].getSheetByName(r.title);
+      if(!sh||sh.getSheetId()!==2623101+i)throw Error('Report mismatch '+r.title);
+      const data=p2Cache_(r),key='P2_SIZE_'+i,rows=data.length;
+      const size=Math.max(rows,Number(props.getProperty(key)||0));
+      if(size){
+        const max=sh.getMaxRows();
+        if(max<size+6)sh.insertRowsAfter(max,size+50-max);
+        props.setProperty(key,String(size));
+        while(data.length<size)data.push(Array(r.cols.length+2).fill(''));
+        sh.getRange(6,21,size,r.cols.length+2).setValues(data);
+        props.setProperty(key,String(rows));
+      }
+      sh.getRange(1,5).setValue(stamp);
+    });
+    SpreadsheetApp.flush();
+    props.setProperty('P2_DAY',v2Date_());
+    return {ok:true,message:reports.length+' registers refreshed · '+stamp};
+  }catch(e){props.setProperty('P2_DIRTY','1');throw e}
+  finally{mutex.releaseLock()}
 }

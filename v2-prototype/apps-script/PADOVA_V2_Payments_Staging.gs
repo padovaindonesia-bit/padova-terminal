@@ -29,7 +29,7 @@ function v2PayAmount_(value,label,zeroAllowed){
   if(value===''||value===null||value===undefined||!Number.isSafeInteger(n)||(zeroAllowed?n<0:n<=0)||n>1e12)throw Error('Invalid '+label+' (whole Rupiah required)');
   return n;
 }
-function v2PayAccounts_(ss){return v2Rows_(v2Sheet_(ss,'Payment Accounts'),4).filter(r=>v2Ref_(r[3])==='YES').map(r=>({id:String(r[0]),name:String(r[1]),type:v2Ref_(r[2])})).filter(a=>['BANK','CASH'].includes(a.type))}
+function v2PayAccounts_(ss){return v2Rows_(v2Sheet_(ss,'Payment Accounts'),4).filter(r=>v2Ref_(r[3])==='YES').map(r=>({id:String(r[0]),name:p2Name_(r[0],String(r[1])),type:v2Ref_(r[2])})).filter(a=>['BANK','CASH'].includes(a.type))}
 function v2PayRows_(ss){return v2Rows_(v2Sheet_(ss,'Payments'),21)}
 function v2PayAllocationRows_(ss){return v2Rows_(v2Sheet_(ss,'Payment Allocations'),7)}
 function v2PayAllocations_(ss,id,revision){return v2PayAllocationRows_(ss).filter(r=>String(r[1])===id&&Number(r[5])===revision).map(r=>({soId:String(r[2]),soNo:String(r[3]),amount:Number(r[4])||0}))}

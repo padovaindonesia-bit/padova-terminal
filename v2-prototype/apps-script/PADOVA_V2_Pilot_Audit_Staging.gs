@@ -149,6 +149,13 @@ function v2Integrity_(ss,add,ledger){
     }
   }
   const ids=new Set(heads.map(h=>h[0])),paid=new Map(),sources=new Set([...payments,...suppliers,...expenses,...transfers].map(r=>r[0]));
+  const management=p2Log_();
+  if(management)for(const r of v2Rows_(management,3)){
+    const e=JSON.parse(r[2]);sources.add(e.id);
+    const matches=ledger.filter(c=>c[7]===e.id);
+    if(e.cash?(matches.length!==1||matches[0][6]!==e.cash||matches[0][3]!==e.account||(matches[0][4]==='IN'?1:-1)*matches[0][5]!==e.delta):matches.length)
+      error('MANAGEMENT_CASH',e.id,'Check management event against ledger');
+  }
   for(const l of lines)if(!ids.has(l[1]))error('ORPHAN_LINE',l[0],'Missing order');
   for(const c of ledger)if(!sources.has(c[7]))error('ORPHAN_CASH',c[0],'Missing source');
   for(const [rows,tab,events,col,rev,status] of [[payments,'Payment Allocations','Payment Changes',4,12,11],[suppliers,'Supplier Payment Allocations','Supplier Payment Events',5,11,10]]){
