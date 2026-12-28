@@ -1,0 +1,9 @@
+{
+ "name":"padova-management-field",
+ "main":"worker.mjs",
+ "compatibility_date":"2026-04-01",
+ "compatibility_flags":["nodejs_compat"],
+ "preview_urls":false,
+ "d1_databases":[{"binding":"DB","database_name":"padova-access-field","database_id":"REPLACE_WITH_D1_ID"}],
+ "vars":{"ROLE":"manager","MANAGER":"https://padova-management-field.REPLACE.workers.dev","STAFF":"https://padova-staff-field.REPLACE.workers.dev"}
+}
