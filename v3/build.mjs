@@ -1,16 +1,25 @@
-// Run node v3/build.mjs from repository root. Only dist/ is for a NEW standalone project.
+// From repository root run node v3/build.mjs field or specify official for an offline pre-launch build.
 // V2 is a source dependency, never a data source. This build makes no Google API calls.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {execFileSync} from 'node:child_process';
-const ids={
+import {terminal} from './terminal.mjs';
+const target=process.argv[2];
+assert(['field','official'].includes(target),'Specify field or official. No default target.');
+const field=target==='field';
+const official={
   "sales": "1n3nfJziGFaw8AKDCeMJVLTcRKYPKTo5L9V1XPH3SUow",
   "inventory": "121nkCcb_kapThxeBo7W6fQrQePnKLejJLDjTg3K1YvQ",
   "purchasing": "1gpGEkL81pz_KSyCoHP7vrN17ffzHLc2dagJ__byAC3Q",
   "finance": "1MFsBG7EtFxAwFTCjFoSSmkOSc41Jy3cjPlh7RVyWRQs"
 };
-const root='v2-prototype/apps-script/',out='v3/dist/',test='v3/checks/';
+const fieldBooks=JSON.parse(fs.readFileSync('v3/field.json','utf8'));
+const ids=field?fieldBooks:official;
+assert.deepEqual(Object.keys(fieldBooks).sort(),Object.keys(official).sort());
+assert(Object.values(fieldBooks).every(x=>/^[A-Za-z0-9_-]{40,60}$/.test(x)));
+assert.equal(new Set([...Object.values(official),...Object.values(fieldBooks)]).size,8);
+const root='v2-prototype/apps-script/',out='v3/'+target+'-dist/',test='v3/'+target+'-checks/';
 const read=n=>fs.readFileSync(root+n,'utf8');
 const main='PADOVA_V2_Inventory_Staging.gs',health='PADOVA_V2_Pilot_Health_Staging.html';
 const old=Object.fromEntries([...read(main).matchAll(/^  (sales|finance|inventory|purchasing): '([^']+)'/gm)].map(m=>[m[1],m[2]]));
@@ -86,6 +95,7 @@ function v3ReportState(){
  if(path.includes('Finance_Owner'))s=s.replace('</header>','</header>'+link('reconcile','Reconcile Account')).replace('Edit categories','Review & reclassify');
  image[path]=route(s);
 }
+terminal(image,main,field);
 fs.mkdirSync(test,{recursive:true});
 fs.mkdirSync(out,{recursive:true});
 for(const [path,original] of Object.entries(image)){
@@ -107,6 +117,8 @@ for(const [path,original] of Object.entries(image)){
  }else new vm.Script(s,{filename:path});
  assert(!Object.values(old).some(id=>s.includes(id)));
  assert(!s.includes('shadow-cutover-'));
+ assert(!Object.values(field?official:fieldBooks).some(id=>s.includes(id)));
+ assert(!s.includes('AKfycb'));
  fs.writeFileSync(test+path,s);
  // No fixture initializers, one-time migration or demo setup in the new app.
  if(path===main)s=s.replace(/function setupPadovaV2Staging.*?\n/,'').replace(/function v2InitializeStaging_[\s\S]*?\n\}/,'');
@@ -136,3 +148,11 @@ run(()=>{
 console.log('V3 supplier status and expense correction passed');
 `);
 execFileSync(process.execPath,[test+'phase2b.test.mjs'],{stdio:'inherit'});
+
+const files=fs.readdirSync(out);
+assert.deepEqual(files.sort(),Object.keys(image).sort());
+const templates=Object.fromEntries(files.filter(n=>n.endsWith('.html')).map(n=>[n.slice(0,-5),fs.readFileSync(out+n,'utf8')]));
+const packed=generated.replaceAll('HtmlService.createTemplateFromFile(', 'v3Template_(')+
+ '\nfunction v3Template_(key){const pages='+JSON.stringify(templates,null,1)+';if(!Object.hasOwnProperty.call(pages,key))throw Error("Unknown template");return HtmlService.createTemplate(pages[key])}\n';
+new vm.Script(packed);
+fs.writeFileSync('v3/'+target+'-Code.gs',packed);

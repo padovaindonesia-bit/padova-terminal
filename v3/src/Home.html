@@ -1,0 +1,136 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>PADOVA Terminal • Management</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#272529;background:#f8f6f3;font:16px/1.45 system-ui,sans-serif}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left;padding:0}button:focus-visible{outline:3px solid #d69325}header{background:#a82d30;color:white;border-bottom:3px solid #e5b85d}main,.top{max-width:1270px;margin:auto;padding:0 4%}.top,.row,.split,.actions{display:flex;align-items:center;gap:13px}.top{height:72px}.brand{letter-spacing:5px;font:bold 23px Georgia;letter-spacing:5px}.term{border-left:1px solid #ffffff66;padding-left:18px}.top button{margin-left:auto;border:1px solid #ffffff75;border-radius:8px;padding:8px 14px}.split{justify-content:space-between}.heading{margin:30px 0 22px}h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,32px);letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px}small,.muted{font-size:13px;color:#706a69}.switch{background:#eae6e2;padding:4px;border-radius:10px;display:flex}.switch button{padding:9px 16px;border-radius:7px;font-size:14px;font-weight:600}.switch .active{background:white;color:#a5292b;box-shadow:0 1px 4px #2221}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.card,.panel,dialog{background:white;border:1px solid #e6e1dc;border-radius:14px;box-shadow:0 2px 4px #39211204}.card{padding:19px;display:grid;gap:6px}.card b{font-size:clamp(19px,1.9vw,26px);letter-spacing:-.8px;font-variant-numeric:tabular-nums}.card span{font-weight:600;font-size:14px}.card span:after{content:'↗';float:right;color:#ad3032}.card:hover,.action:hover,.item:hover{background:#fff9f5}.cols{display:grid;grid-template-columns:1.65fr 1fr;gap:18px;margin-top:18px}.panel{padding:22px;min-width:0}.pill{border-radius:20px;font-size:12px;padding:5px 10px;font-weight:650;color:#9b292b;background:#fcebea}.pill.gold{background:#fff2d8;color:#855617}.pill.green{background:#e6f3eb;color:#226746}.item,.action{display:flex;align-items:center;width:100%;gap:13px;padding:16px 0;border-bottom:1px solid #eeeae6}.item:last-child,.action:last-child{border:0;padding-bottom:4px}.item:after,.action:after{content:'›';color:#867e79;margin-left:auto;font-size:21px}.item b,.action b{display:block;font-size:14px}.item small,.action small{display:block;margin-top:3px}.ico{display:grid;place-items:center;width:38px;height:38px;flex:none;background:#f8eeeb;color:#a32b2f;border-radius:11px}.actions{flex-wrap:wrap;gap:8px;margin-top:16px}.actions button{border:1px solid #ddd6d1;border-radius:8px;padding:9px 13px;background:white;font-size:14px;font-weight:600}.actions button:first-child,.actions button:hover{background:#ab3031;color:white;border-color:#ab3031}.chart{height:9px;background:#f0ece8;border-radius:5px;overflow:hidden;margin:7px 0 19px}.chart i{height:100%;display:block;border-radius:5px}.bottom{margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:40px}.bottom>div+div{border-left:1px solid #ede7e4;padding-left:36px}.space{margin-top:16px}footer{padding:20px 0 32px}dialog{padding:26px;width:min(510px,94%);color:inherit;max-height:88vh}dialog::backdrop{background:#241e21aa}dialog p{margin:14px 0}#close{font-size:24px;padding:0 6px}dialog .split{padding:10px 0;gap:8px;border-bottom:1px solid #eee}dialog b{text-align:right}dialog small{display:block;margin-top:16px}.note{color:#96501d;font-weight:600}
+@media(max-width:940px){.grid{grid-template-columns:1fr 1fr}.cols{grid-template-columns:1.3fr 1fr}.panel{padding:17px}}@media(max-width:700px){.heading{align-items:start;flex-direction:column;margin:20px 0 14px}.term{display:none}.top{height:59px}.cols,.bottom{grid-template-columns:1fr;gap:14px}.bottom>div+div{padding:14px 0 0;border:0;border-top:1px solid #eee}.card{padding:12px}.grid{gap:8px}.card b{font-size:clamp(15px,4.5vw,21px)}.card span{font-size:12px}.card small{font-size:12px}.brand{font-size:19px}.item{gap:9px}.item .pill{display:none}.item:after{font-size:18px}.switch{width:100%}.switch button{flex:1;text-align:center}.action,.item{padding:14px 0}}
+</style>
+<header><div class=top><div class=brand>PADOVA</div><div class=term>Official Systems &nbsp; / &nbsp; Terminal</div><button onclick="modules()">☰ &nbsp; All modules</button></div></header>
+<style>
+a{color:inherit;text-decoration:none}button,a.action,input,select{min-height:44px}
+h1,h2,b,small,.card,span{min-width:0;overflow-wrap:anywhere}.red{color:#ab3031}.positive{color:#226746}
+main{padding-bottom:36px}footer{margin-top:20px}.bottom{margin-top:18px}.bottom .split{padding:7px 0}
+.panel .chart{margin:5px 0 10px;overflow:hidden}.chart i{display:block;height:100%;border-radius:6px}
+#all{display:grid;grid-template-columns:1fr 1fr;gap:14px}#all a,.goto{display:block;padding:11px 4px;border-bottom:1px solid #eee;color:#9b292b;font-weight:600;font-size:14px}
+#all h3{font-size:13px;color:#71675d;text-transform:uppercase;letter-spacing:1px}
+#viewer input,#viewer select,#viewer button,.actions a{padding:11px;border:1px solid #ded7d1;border-radius:9px;font:inherit;background:white;max-width:100%}
+#viewer button,.actions a{color:#a82d30;font-weight:600}#viewer label{display:grid;gap:6px;margin:10px 0}
+#list{display:grid;gap:10px;margin:16px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+#list article{min-width:0;border:1px solid #e6e1dc;border-radius:12px;padding:14px}
+#list .split{font-size:14px;border-bottom:1px solid #f3efea;padding:6px 0}
+.split b{text-align:right}dialog{width:min(690px,94vw)}.top a{color:white}
+#stamp{font-size:13px}.card{min-width:0}.card b{text-align:left}
+@media(max-width:630px){#all{grid-template-columns:1fr}.top{gap:8px}.brand{font-size:18px;letter-spacing:3px}.top button{padding:7px;font-size:13px}.grid{gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:12px}.card span{font-size:13px}.card b{font-size:18px}.panel{padding:14px}.actions{margin-top:6px}}
+</style>
+<main><div class="split heading"><div><span class="pill gold">FIELD TEST</span><h1 id="hello">PADOVA Terminal</h1><div id="date" class="muted"></div></div><div><div id="stamp" role="status">Loading records…</div><div class="actions"><button id="reload">Refresh</button><a id="back" href="<?= shadowBaseUrl ?>" target="_top" hidden>Home</a></div></div></div>
+<div id="dashboard"><div class=grid id=metrics></div><div class=cols><section class=panel><div class=split><h2>Needs your attention</h2><span class=pill id=count>…</span></div><div id=tasks></div></section><section class=panel><h2>Quick actions</h2><div id=quick></div></section></div>
+<section class="panel bottom"><div id=cash></div><div id=accounts></div></section></div>
+<section class=panel hidden id=viewer><div id=context class=actions></div><label>Search<input type=search id=query placeholder="Name, reference, item or specification"></label><div id=list></div><button id=more hidden>Show more</button><div id=tools></div></section>
+<footer class=muted>PADOVA Official Systems · FIELD TEST · V3 · Jakarta time</footer></main>
+<dialog id=modal><div class=split><h2 id=label></h2><button id=close aria-label="Close" onclick="el('modal').close()">×</button></div><div id=body></div></dialog>
+<script>
+const icons=['M4 5h16v14H4z M4 10h16 M9 10v9','M3 7h18v13H3z M3 11h18 M7 16h4','M3 5h12v12H3z M15 9h4l3 4v4h-7 M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0','M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6','M12 3l10 5-10 5L2 8z M2 8v9l10 5 10-5V8 M12 13v9','M12 3a4 4 0 1 0 .01 0 M4 21v-3q0-5 8-5t8 5v3'];
+function icon(i){return '<span class=ico><svg width=21 height=21 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[i]+'"/></svg></span>'}
+const base='<?= shadowBaseUrl ?>',view='<?= section ?>',el=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),rp=x=>'Rp'+Number(x).toLocaleString('id-ID');
+const href=k=>base+'?ui='+encodeURIComponent(k),link=(k,label,cls='goto')=>'<a class="'+cls+'" target="_top" href="'+href(k)+'">'+esc(label)+'</a>';
+const groups={
+ Sales:[['sales-orders','Sales Orders'],['Items & Prices','Order lines & specifications'],['Orders & Payments','Orders & payments'],['payments','Receive Payments'],['dispatch-owner','Dispatch / Surat Jalan'],['Delivery & References','Delivery & references'],['invoices','Invoices'],['Customer Prices','Customer Price History']],
+ 'Purchasing & Inventory':[['owner','Purchasing'],['supplier-payments','Supplier Payments / A/P'],['Invoices & Payments','Supplier invoices'],['Items & Costs','Purchase costs'],['Stock Overview','Inventory Overview'],['Movement History','Stock Movements'],['Reservations','Reservations'],['Receipt Matching','Goods Receipts & Matching'],['staff','Staff Stock Terminal']],
+ Finance:[['Cash Register','Cash Book'],['finance','Record Expense'],['personal','Personal & Household'],['transfer','Account Transfer'],['other','Other Transactions'],['reconcile','Account Reconciliation'],['Account Balances','Account balances'],['Account Checks','Reconciliation history'],['Business Expenses','Expense Analysis'],['review','Review & Reclassify'],['Receipt Detail','Receipt detail'],['Personal & Household','Personal spending history'],['Category Guide','Category guide']],
+ 'Staff & Payroll':[['Kasbon','Staff overview'],['kasbon','Kasbon'],['Kasbon History','Repayment history'],['deduct','Monthly deduction'],['defer','Tunda Potongan']],
+ Administration:[['catalog','Item Master'],['opening','Enter opening stock or cash'],['device','Device management'],['pilot-health','Owner Diagnostics']]};
+const action=(i,k,n,s)=>'<a target="_top" class=action href="'+href(k)+'">'+icon(i)+'<span><b>'+esc(n)+'</b><small>'+esc(s)+'</small></span></a>';
+function box(title,html){el('label').textContent=title;el('body').innerHTML=html;el('modal').showModal()}
+function modules(){box('All modules','<div id=all>'+Object.entries(groups).map(([g,links])=>'<div><h3>'+g+'</h3>'+links.map(([k,label])=>link(k,label)).join('')+'</div>').join('')+'</div>')}
+const quick=[['sales-orders','New Sales Order','Customer, items & deposit'],['payments','Receive Payment','Customer settlement'],['dispatch-owner','Dispatch / Surat Jalan','Confirm deliveries'],['finance','Record Expense','Cash or bank payment'],['owner','Purchasing','Supplier invoice & matching']];
+el('quick').innerHTML=quick.map(([k,t,s],i)=>action(i,k,t,s)).join('')+'<button class=action onclick="modules()">'+icon(5)+'<b>All modules</b></button>';
+const now=new Date(),hour=+now.toLocaleString('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',hourCycle:'h23'});
+el('hello').textContent='Good '+(hour<12?'morning':hour<18?'afternoon':'evening')+', J.';
+el('date').textContent=now.toLocaleDateString('en-GB',{timeZone:'Asia/Jakarta',dateStyle:'full'});
+const row=(k,v)=>'<div class=split><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>';
+let last=0;
+function success(msg){el('reload').disabled=false;el('stamp').textContent=msg}
+function display(d){
+ if(d.recovery){el('dashboard').innerHTML='<section class=panel><h2>Records changing or save incomplete</h2>'+link('pilot-health','Check recovery in Owner Diagnostics')+'</section>';success('Refresh after recovery');el('reload').onclick=()=>window.open(base,'_top');return}
+ last=d.at;success('Updated '+d.stamp+' WIB');
+ const cards=[['Pending Delivery',d.pending.length,d.qty||'No outstanding quantities',d.pending,[['dispatch-owner','Dispatch'],['Reservations','Reservations']]],['Customer A/R',null,'Issued invoices',d.ar,[['invoices','Invoices'],['payments','Payment history']]],['Supplier A/P',null,'Supplier invoices',d.ap,[['supplier-payments','Supplier payments']]],['Business Expenses',null,d.month,d.expense,[['Business Expenses','By category'],['Receipt Detail','Receipt detail']]]];
+ el('metrics').replaceChildren();
+ for(const [title,value,subtitle,rows,actions] of cards){
+ const btn=document.createElement('button');btn.className='card';
+ btn.innerHTML='<span>'+title+'</span><b>'+esc(value??rp(rows.reduce((n,r)=>n+r[3],0)))+'</b><small>'+esc(subtitle)+'</small>';
+ btn.onclick=()=>box(title,actions.map(a=>link(...a)).join('')+(rows.map(r=>row(r.slice(0,3).join(' · '),value===null?rp(r[3]):r[3])).join('')||'<p>No open entries.</p>'));el('metrics').append(btn)}
+ el('count').textContent=d.tasks.length;el('count').className='pill '+(d.tasks.length?'gold':'green');
+ el('tasks').innerHTML=d.tasks.map(t=>'<a target="_top" class=item href="'+href(t.route==='stock'?'Stock Overview':t.route)+'"><span class="pill '+t.tone+'">'+(t.tone==='green'?'✓':'!')+'</span><span><b>'+esc(t.label)+'</b><small>'+esc(t.detail)+'</small></span></a>').join('')||'<p class=positive style="padding:32px 0">✓ All caught up</p><p class=muted>New orders, shortages and due payments will appear here.</p>';
+ const bar=(n,color)=>'<div class=chart><i style="background:'+color+';width:'+100*n/Math.max(1,d.incoming,d.outgoing)+'%"></i></div>';
+ el('cash').innerHTML='<h2>Monthly cash movement</h2>'+row('External receipts',rp(d.incoming))+bar(d.incoming,'#28805a')+row('External payments',rp(d.outgoing))+bar(d.outgoing,'#bf3c3d')+(d.adjustments?row('Adjustments',rp(d.adjustments)):'')+row('Net movement',rp(d.incoming-d.outgoing+d.adjustments))+link('Cash Register','Open Cash Book');
+ el('accounts').innerHTML='<h2>Account balances</h2>'+d.accounts.map(([n,v])=>row(n,v==null?'Unverified':rp(v))).join('')+link('reconcile','Reconcile account')+link('opening','Enter verified openings');
+}
+const isView=view&&!['home','modules'].includes(view);
+let report,limit=30;
+function draw(){
+ if(!report)return;
+ const term=el('query').value.trim().toLowerCase(),rows=report.rows.filter(r=>r.join(' ').toLowerCase().includes(term));
+ el('list').innerHTML=rows.slice(0,limit).map(r=>'<article>'+r.map((v,i)=>v==null||v===''?'':row(report.cols[i],typeof v!=='number'?v:/%/.test(report.cols[i])?(v*100).toFixed(1)+'%':/amount|price|cost|total|deposit|paid|remaining|money|balance|movement|transfer|^external|^change|deduction|company|allowance|limit|^requested|^projected|principal|verified opening|counted|difference|^system|^adjustment|^previous/i.test(report.cols[i])&&report.cols[i]!=='Months left'||view==='Kasbon'&&i===2?rp(v):v)).join('')+'</article>').join('')||'<p>No matching records.</p>';
+ el('more').hidden=rows.length<=limit;
+}
+el('more').onclick=()=>{limit+=30;draw()};el('query').oninput=()=>{limit=30;draw()};
+function load(force){
+ el('reload').disabled=true;el('stamp').textContent='Refreshing…';
+ const api=google.script.run.withFailureHandler(e=>success(e.message||'Unable to load. Refresh to retry.'));
+ if(!isView)return api.withSuccessHandler(display).v3Dashboard(force);
+ el('back').hidden=false;el('dashboard').hidden=true;el('viewer').hidden=false;
+ const section=Object.values(groups).find(rows=>rows.some(x=>x[0]===view))||[];
+ el('hello').textContent=section.find(x=>x[0]===view)?.[1]||view;
+ el('context').innerHTML=section.filter(x=>x[0]!==view).map(a=>link(...a)).join('');
+ const names={catalog:'catalog',opening:'catalog',device:'catalog'};
+ if(view==='device'){el('query').parentElement.hidden=true;el('tools').innerHTML=document.getElementById('activation').innerHTML;deviceSetup();success('Owner only');return}
+ api.withSuccessHandler(r=>{report=r;last=Date.now();success(r.rows.length+' records · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Jakarta'})+' WIB');draw();if(view==='opening')opening(r)}).v3View(names[view]||view);
+}
+el('reload').onclick=()=>load(true);
+setInterval(()=>{if(last&&Date.now()-last>300000)success('May be outdated · Refresh')},30000);
+if(view==='modules')modules();
+</script>
+<template id="activation">    <section><h2>Staff tablet activation</h2>
+    <label>Tablet ID <input id="tabletId" autocomplete="off" placeholder="ID shown on the staff tablet"></label>
+    <button id="approveTablet">Activate or replace tablet</button>
+    <button id="revokeTablet">Revoke tablet</button><p id="tabletState" role="status"></p></section></template>
+<script>function deviceSetup(){
+const el=id=>document.getElementById(id);
+      function manage(action){
+        el('approveTablet').disabled=el('revokeTablet').disabled=true;
+        const done=message=>{el('tabletState').textContent=message;el('approveTablet').disabled=el('revokeTablet').disabled=false};
+        google.script.run.withSuccessHandler(r=>done(r.active?'One staff tablet is active.':'No staff tablet is active.'))
+          .withFailureHandler(e=>done(e.message)).v2ManageStaffDevice({action,fingerprint:el('tabletId').value});
+      }
+      el('approveTablet').onclick=()=>{if(confirm('Authorize this tablet and replace any previously active tablet?'))manage('activate')};
+      el('revokeTablet').onclick=()=>{if(confirm('Revoke the active staff tablet?'))manage('revoke')};
+manage('status');
+}
+function opening(r){
+ el('query').parentElement.hidden=true;el('list').hidden=true;el('more').hidden=true;
+ const root=el('tools');root.innerHTML='<h2>Verified opening before the first movement</h2><p>Use the first day of the field test. An opening can be recorded once per item or account. Leave unknown values blank.</p><form id="start"><label>Item or account<select name="target" required></select></label><label>Opening date<input type=date name=date required></label><label>Count or whole Rupiah<input name=amount type=number min=0 step=any required></label><label>Count sheet or reference<input name=reference required maxlength=90></label><button>Review and confirm</button></form><p id="notice" role="status"></p>';
+ const form=el('start'),s=form.elements.target,k='padova-v3-opening';
+ s.add(new Option('Select a record',''));
+ for(const [id,label] of [['PADOVA-CASH','KAS PADOVA'],['PADOVA-BANK-A','Owner Account'],['PADOVA-BANK-B','Manager Account']])s.add(new Option(label+' · Rp','a:'+id));
+ for(const x of r.rows)if(x[4]==='Unverified')s.add(new Option(x[0]+' · '+x[1]+' ('+x[3]+')','s:'+x[0]));
+ form.elements.date.value=new Date(Date.now()+25200000).toISOString().slice(0,10);
+ const btn=form.querySelector('button'),note=el('notice');
+ const retry=()=>{btn.disabled=false;btn.textContent='Retry original opening';form.noValidate=true;note.textContent='Check diagnostics before retrying. The original reference will be retained.'};
+ if(sessionStorage.getItem(k))retry();
+ form.onsubmit=e=>{
+   e.preventDefault();let b=JSON.parse(sessionStorage.getItem(k)||'null');
+   if(!b){
+     const a=Object.fromEntries(new FormData(form)),stock=a.target.startsWith('s:');
+     if(!confirm('Record '+a.amount+' for '+s.selectedOptions[0].text+' on '+a.date+'? This opening is permanent.'))return;
+     b={...a,kind:stock?'stockOpening':'cashOpening',accountId:stock?'':a.target.slice(2),item:stock?a.target.slice(2):'',confirm:true,action:'management',requestId:crypto.randomUUID()};
+     sessionStorage.setItem(k,JSON.stringify(b));
+   }
+   btn.disabled=true;note.textContent='Saving…';
+   google.script.run.withFailureHandler(retry).withSuccessHandler(x=>{
+     if(x.pending)return retry();sessionStorage.removeItem(k);btn.disabled=false;form.noValidate=false;btn.textContent='Review and confirm';
+     if(x.ok){form.elements.amount.value='';s.querySelector('option:checked').disabled=true;s.value='';note.textContent='Opening recorded · '+x.reference}
+     else note.textContent=x.message;
+   }).v2OwnerApi(b)
+ };
+}
+load(false);
+</script></html>

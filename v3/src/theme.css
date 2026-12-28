@@ -1,0 +1,17 @@
+:root,body{color:#272529!important;background:#f8f6f3!important;font-family:system-ui,sans-serif!important}
+header{background:#a82d30!important;border-bottom:3px solid #e5b85d!important;color:white!important}
+header h1,header p,header .sub{color:#fff!important}
+.v3nav{background:white;color:#272529;padding:10px 4%;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;font:600 14px system-ui}
+.v3nav strong{font:bold 18px Georgia;letter-spacing:3px;color:#a82d30}.v3nav span{background:#fff2d8;color:#855617;border-radius:20px;padding:5px 10px}
+.v3nav a{padding:10px 3px;color:#a82d30;text-decoration:none}
+button,select,input:not([type=checkbox],[type=radio]),textarea{min-height:44px;max-width:100%;border-radius:9px;font-size:16px}
+input,select,textarea{border:1px solid #d7ceca;padding:8px}
+button.primary,button.active,button[type=submit],#save,#saveExpense,#commitEvent{background:#ab3031!important;color:white!important}
+.card,.panel{border:1px solid #e6e1dc!important;box-shadow:0 2px 4px #39211206!important;border-radius:14px!important}
+#management label:not([hidden]){display:grid;gap:6px}#management label:has(input[type=checkbox]):not([hidden]){display:block}
+#decision{line-height:1.6;color:#803233}
+@media(max-width:760px){main,section,form,fieldset,.card,.grid,.line,.row,div,label,select,input{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.two,.detailgrid,.grid,.form-grid,.linegrid,.line-fields,.fields,.dispatch-item,.split,.item-grid,.formgrid,.headgrid,.summary-grid,.metrics{grid-template-columns:minmax(0,1fr)!important}
+.row,.head,.actions,.tabs{flex-wrap:wrap}fieldset{margin-inline:0}.card,.panel{padding:12px!important;overflow-x:auto}
+input:not([type=checkbox],[type=radio]),textarea,select{width:100%}main{padding:10px!important}}
+@media print{.v3nav{display:none}}
