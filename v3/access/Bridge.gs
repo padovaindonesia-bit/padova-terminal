@@ -8,11 +8,15 @@ function webPrincipal_(){
 function siteRequest_(e){
  const raw=e?.postData?.contents
  if(!V3_FIELD||!raw||raw.length>280000||Session.getEffectiveUser().getEmail()!==V2_OWNER_EMAIL)throw Error('Denied')
- const {data,mac}=JSON.parse(raw)
+ const {data,mac,registration}=JSON.parse(raw)
  if(typeof data!=='string'||typeof mac!=='string'||!/^[a-f0-9]{64}$/.test(mac))throw Error('Denied')
  const {role,at,nonce,method,arg}=JSON.parse(data)
  if(!['staff','manager'].includes(role)||!Number.isSafeInteger(at)||Math.abs(Date.now()-at)>60000||typeof nonce!=='string'||!/^[a-f0-9]{64}$/.test(nonce))throw Error('Denied')
- const props=PropertiesService.getScriptProperties(),secret=props.getProperty('FT_SITE_'+role.toUpperCase())
+ const props=PropertiesService.getScriptProperties(),keyName='FT_SITE_'+role.toUpperCase()
+ const stored=props.getProperty(keyName)
+ if(!stored && method!=='verifySite')throw Error('Not configured')
+ const secret=stored||registration
+ if(!stored && (typeof secret!=='string'||!/^[a-f0-9]{64}$/.test(secret)||v2Hash_(secret)!==SITE_PINS_[role]))throw Error('Invalid registration')
  if(!/^[a-f0-9]{64}$/.test(secret))throw Error('Not configured')
  const expected=Utilities.computeHmacSha256Signature(data,secret,Utilities.Charset.UTF_8)
  let diff=0
@@ -20,6 +24,11 @@ function siteRequest_(e){
  if(diff!==0)throw Error('Denied')
  const lock=LockService.getScriptLock();lock.waitLock(12000)
  try{
+  if(!stored){
+   const current=props.getProperty(keyName)
+   if(current&&current!==secret)throw Error('Already configured')
+   if(!current)props.setProperty(keyName,secret)
+  }
   const replay=JSON.parse(props.getProperty('FT_NONCE_'+nonce[0])||'{}'),t=Date.now()
   if(replay[nonce]||Math.abs(t-at)>60000)throw Error('Replay')
   for(const n of Object.keys(replay))if(replay[n]<t)delete replay[n]
@@ -28,6 +37,11 @@ function siteRequest_(e){
  }finally{lock.releaseLock()}
  websiteRole_=role
  try{
+  if(method==='verifySite'){
+   const check=v2Sheet_(v2Open_(),'Item Master')
+   if(check.getParent().getId()!==V2_SPLIT_BOOK_IDS.inventory||check.getRange(1,1,1,1).getDisplayValues()[0][0]!=='Item Code')throw Error('Inventory mapping')
+   return {connected:true,role}
+  }
   if(role==='staff'){
    if(method!=='v2StaffApi'||!['stockChoices','itemLookup','stockIn','stockOut','dispatchChoices','dispatchLookup','dispatchBatchConfirm'].includes(arg?.action))throw Error('Denied')
    const {action,staffId,requestId,itemCode,itemType,qty,supplierDoc,soNo,sjNo,evidenceUrl,items}=arg
@@ -48,3 +62,5 @@ function doPost(e){
  try{return v2Json_({accepted:true,result:siteRequest_(e)})}
  catch(_){return v2Json_({accepted:false})}
 }
+
+const SITE_PINS_={manager:'MANAGER_DIGEST',staff:'STAFF_DIGEST'}

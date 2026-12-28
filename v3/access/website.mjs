@@ -20,7 +20,7 @@ for(const role of ['manager','staff']){
   if(/<iframe|script.google.com\/macros|http-equiv=.refresh|<\?|google\.script\.run/i.test(page))throw Error(key)
   html[key]=page
  }
- const data={staff,html,scan:staff?scan:'',client:fs.readFileSync('web-client.js','utf8'),form:staff?bundle.form.replace('type=password','type=text inputmode=numeric maxlength=8').replace('<h1 id=title></h1>','<h1 id=title>Terminal Staf</h1>').replace('<p id=help></p>','<p id=help>Masukkan kode 8 angka dari pemilik untuk mengaktifkan tablet ini.</p>').replace('button disabled></button','button>Buka terminal</button'):bundle.form.replace('<h1 id=title></h1>','<h1 id=title>Management Terminal</h1>').replace('type=password hidden','inputmode=numeric maxlength=8 hidden').replace('<form>','<form data-pair>').replace('button disabled></button','button>Open dashboard</button')}
+ const data={staff,html,scan:staff?scan:'',client:fs.readFileSync('web-client.js','utf8'),form:staff?bundle.form.replace('type=password hidden','type=text inputmode=numeric maxlength=8').replace('<h1 id=title></h1>','<h1 id=title>Terminal Staf</h1>').replace('<p id=help></p>','<p id=help>Masukkan kode 8 angka dari pemilik untuk mengaktifkan tablet ini.</p>').replace('button disabled></button','button>Buka terminal</button'):bundle.form.replace('<h1 id=title></h1>','<h1 id=title>Management Terminal</h1>').replace('type=password hidden','inputmode=numeric maxlength=8 hidden').replace('<form>','<form data-pair>').replace('button disabled></button','button>Open dashboard</button')}
  const out=await build({entryPoints:['web-worker.js'],bundle:true,format:'esm',write:false,platform:'browser',define:{SITE:JSON.stringify(data)},minify:false})
  fs.writeFileSync(role+'.generated.js',out.outputFiles[0].text)
 }

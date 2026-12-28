@@ -2,7 +2,7 @@ import {JSDOM,VirtualConsole} from 'jsdom'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {createHmac} from 'node:crypto'
+import {createHmac,createHash} from 'node:crypto'
 import vm from 'node:vm'
 import fs from 'node:fs'
 import manager from './manager.generated.js'
@@ -19,8 +19,22 @@ const req=(i,path,cookie='',body,user='owner',origin=env[i].SITE_ORIGIN)=>app(i,
 const cookie=r=>r.headers.get('set-cookie').split(';')[0]
 const store=new Map(),log=[]
 const ctx=vm.createContext({V3_FIELD:true,V2_OWNER_EMAIL:'owner',Session:{getEffectiveUser:()=>({getEmail:()=>'owner'})},Utilities:{Charset:{UTF_8:'utf8'},computeHmacSha256Signature:(s,k)=>createHmac('sha256',k).update(s).digest()},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>store.get(k),setProperty:(k,v)=>store.set(k,v)})},v2AuthorizeOwner_:()=>assert.equal(ctx.webPrincipal_(),'owner'),v2Json_:v=>v,v2StaffApi:r=>({ok:true,request:r}),v3Dashboard:()=>({pending:[]})})
-vm.runInContext(fs.readFileSync('Bridge.gs','utf8'),ctx)
-store.set('FT_SITE_MANAGER',env[0].SIGN_KEY);store.set('FT_SITE_STAFF',env[1].SIGN_KEY)
+const digest=value=>createHash('sha256').update(value).digest('hex')
+Object.assign(ctx,{v2Hash_:digest,v2Open_:()=>({}),V2_SPLIT_BOOK_IDS:{inventory:'fixture'},v2Sheet_:()=>({getParent:()=>({getId:()=>'fixture'}),getRange:()=>({getDisplayValues:()=>[['Item Code']]})})})
+vm.runInContext(fs.readFileSync('Bridge.gs','utf8').replace('MANAGER_DIGEST',digest(env[0].SIGN_KEY)).replace('STAFF_DIGEST',digest(env[1].SIGN_KEY)),ctx)
+test('registration requires the correct role fingerprint, fresh timestamp and signature',()=>{
+ for(const [i,role] of ['manager','staff'].entries()){
+  const key=env[i].SIGN_KEY,property='FT_SITE_'+role.toUpperCase()
+  function proof(registration,signing,at=Date.now()){
+   const data=JSON.stringify({role,at,method:'verifySite',nonce:'e'.repeat(64)})
+   return ctx.doPost({postData:{contents:JSON.stringify({registration,data,mac:createHmac('sha256',signing).update(data).digest('hex')})}})
+  }
+  assert.equal(proof(key,key,Date.now()-120000).accepted,false)
+  assert.equal(proof(key,'bad').accepted,false)
+  assert.equal(proof(env[1-i].SIGN_KEY,env[1-i].SIGN_KEY).accepted,false)
+  assert(!store.has(property))
+ }
+})
 global.fetch=async (url,opt)=>{
  if(url.startsWith(S+'/'))return app(1,new Request(url,opt))
  assert(url.startsWith('https://script.google.com/macros/s/'))
@@ -30,7 +44,11 @@ global.fetch=async (url,opt)=>{
 test('both origins, protected management, all views, revocation and signed API',async()=>{
  assert.equal((await req(0,'/', '',null,'')).status,403)
  assert.equal((await req(1,'/rpc','',{method:'v2OwnerApi'})).status,401)
- assert.match(await (await req(1,'/')).text(),/Terminal Staf/)
+ assert.match(await (await req(1,'/')).text(),/Sistem terhubung/)
+ assert.match(await (await req(0,'/')).text(),/Field Test connected/)
+ assert.equal(store.get('FT_SITE_MANAGER'),env[0].SIGN_KEY)
+ assert.equal(store.get('FT_SITE_STAFF'),env[1].SIGN_KEY)
+ log.length=0
  const own=cookie(await req(0,'/pair','',{}))
  assert.equal((await req(0,'/',own,null,'someone')).status,403)
  assert.equal((await req(0,'/rpc',own,{},'owner',S)).status,403)

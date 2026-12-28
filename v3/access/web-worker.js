@@ -15,12 +15,12 @@ function send(x,type='application/json',status=200,h={}){
 function result(x,cookie){return send(x,'application/json',200,cookie?{'Set-Cookie':cookie}:{})}
 function newCookie(id,ttl){return '__Host-padova='+id+'; Path=/; Secure; SameSite=Lax; HttpOnly; Max-Age='+ttl}
 function code(){const a=new Uint32Array(1);do{crypto.getRandomValues(a)}while(a[0]>=4200000000);return String(a[0]%100000000).padStart(8,'0')}
-async function backend(env,method,arg){
+async function backend(env,method,arg,register=false){
  check(valid(env.SIGN_KEY)&&/^AKfy[\w-]{45,120}$/.test(env.BRIDGE_ID),503)
  const key=await crypto.subtle.importKey('raw',enc.encode(env.SIGN_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign'])
  const data=JSON.stringify({role,method,arg,at:Date.now(),nonce:random()})
  const mac=hex(await crypto.subtle.sign('HMAC',key,enc.encode(data)))
- const res=await fetch('https://script.google.com/macros/s/'+env.BRIDGE_ID+'/exec',{method:'POST',body:JSON.stringify({data,mac}),headers:{'Content-Type':'application/json'},redirect:'manual'})
+ const res=await fetch('https://script.google.com/macros/s/'+env.BRIDGE_ID+'/exec',{method:'POST',body:JSON.stringify({data,mac,registration:register&&method==='verifySite'?env.SIGN_KEY:undefined}),headers:{'Content-Type':'application/json'},redirect:'manual'})
  // Apps Script ContentService returns a one-use response location. Never forward POST or cookies.
  let r=res
  if([302,303].includes(res.status)){
@@ -67,7 +67,24 @@ async function handle(req,env){
  if(req.method==='GET'){
   if(p==='/login.js')return send(client,'text/javascript')
   check(['/','/client.js','/camera.js'].includes(p),404)
-  if(!active)return send(!staff&&!owner?form.replace('data-pair','data-first'):form,'text/html')
+  if(!active){
+   let login=!staff&&(!owner||!(await control('sessions')).length)?form.replace('data-pair','data-first'):form
+   if(p==='/'){
+    const marker='verified:'+env.BRIDGE_ID
+    if(!await get(marker)){
+     const reserved=await sql('INSERT INTO kv VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET expiry=excluded.expiry WHERE expiry<? RETURNING k','probe','true',now()+60,now()).first()
+     if(reserved){
+      try{
+       const r=await backend(env,'verifySite',null,true)
+       if(r.connected&&r.role===role)await put(marker,true,3650*day)
+      }catch{}
+     }
+    }
+    const verified=await get(marker)
+    login=login.replace('</main>','<p role="status" style="font-size:14px;margin-bottom:0;color:'+(verified?'#207557':'#8c4223')+'">'+(staff?(verified?'Sistem terhubung':'Koneksi belum terverifikasi'):(verified?'Field Test connected':'Connection not verified'))+'</p></main>')
+   }
+   return send(login,'text/html')
+  }
   if(p==='/client.js')return send(client,'text/javascript')
   if(p==='/camera.js'&&staff)return send(scan,'text/javascript')
   const view=u.searchParams.get('ui')||(staff?'staff':'home')
@@ -89,13 +106,13 @@ async function handle(req,env){
   const row=await sql("INSERT INTO kv VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET val=val+1 RETURNING val",'limit:'+Math.floor(t/300),t+600).first()
   check(Number(row.val)<=20,429)
   const token=random(),ttl=(staff?180:90)*day
-  const first=!staff&&!owner
+  const first=!staff&&(!owner||!(await control('sessions')).length)
   if(!first){
    check(typeof b.code==='string'&&/^\d{8}$/.test(b.code))
    check(await sql("DELETE FROM kv WHERE k='pair' AND expiry>? AND val=? RETURNING val",t,JSON.stringify(await hash(b.code))).first())
   }
   const steps=[]
-  if(first)steps.push(sql("INSERT INTO kv VALUES ('enrolled',?,?)",JSON.stringify(await hash(principal)),253402300799))
+  if(first&&!owner)steps.push(sql("INSERT INTO kv VALUES ('enrolled',?,?)",JSON.stringify(await hash(principal)),253402300799))
   if(staff)steps.push(sql("DELETE FROM kv WHERE k LIKE 'session:%'"))
   steps.push(sql('INSERT INTO kv VALUES (?,?,?)','session:'+await hash(token),JSON.stringify({id:crypto.randomUUID(),created:Date.now(),role}),t+ttl))
   await env.DB.batch(steps)
