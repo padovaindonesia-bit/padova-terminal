@@ -4,3 +4,5 @@ bundle.mjs
 .dev.vars*
 .env*
 *local*.json*
+*.generated.js
+website-Code.gs
