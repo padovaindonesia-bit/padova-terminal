@@ -8,7 +8,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
  page.setDefaultTimeout(3000)
  const errors=[],orders=new Set(),payments=new Set(),attempts=[]
  page.on('pageerror',e=>errors.push(e.message))
- let fail=false,legacy=!!process.env.PREVIOUS_APP
+ let failList=false,fail=false,legacy=!!process.env.PREVIOUS_APP
  await page.route('**/*',async r=>{
   if(r.request().url().startsWith('http://127.0.0.1:8765/')){
    if(legacy&&r.request().url().includes('/app.js'))return r.fulfill({path:process.env.PREVIOUS_APP,contentType:'text/javascript'})
@@ -17,6 +17,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
   if(!r.request().url().startsWith('https://script.google.com/'))return r.abort()
   const {path,body}=r.request().postDataJSON(),a=body.arg||{}
   let result={ok:true,safe:true,paired:true,detail:'One matching order. Retry the same request.',accounts:[{id:'cash',name:'Cash'}],orders:[{id:'example',no:'SO-X',status:'Confirmed',revision:1,customer:'Fixture',date:'2026-12-30',shipping:0,other:0,grandTotal:500,items:[{id:'a',itemCode:'P',qty:3,price:100,shipped:1,notes:'Dispatched'},{id:'b',itemCode:'P',qty:2,price:100,shipped:0,notes:'Other'}]}],items:[{code:'P',name:'Pillow',unit:'pc',category:'FINISHED_GOODS'}],suggestedNo:'SO-'+(orders.size+1)}
+  if(failList&&a.action==='soSnapshot'){failList=false;result={ok:false,message:'Interrupted read'}}
   if(a.action==='saveSO')orders.add(a.requestId)
   if(a.action==='receivePayment'){payments.add(a.requestId);attempts.push(a.requestId);if(fail){fail=false;return r.abort()}}
   return r.fulfill({json:{accepted:true,result}})
@@ -76,7 +77,20 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
   await p.setViewportSize({width,height:900})
   assert.ok((await p.locator('#retry').boundingBox()).width>150)
  }
- await p.reload();await p.click('#retry:enabled');await ready()
+ failList=true
+ await p.reload()
+ await p.waitForSelector('#retry:enabled')
+ await p.waitForSelector('#refresh:enabled')
+ assert.match(await p.textContent('#listState'),/Interrupted read/)
+ assert.match(await p.textContent('#pending'),/SO-4/)
+ assert.equal(await p.isVisible('#lines'),false)
+ await p.click('#refresh')
+ await p.waitForSelector('#history button:disabled')
+ assert.equal(await p.isEnabled('#search'),true)
+ assert.match(await p.textContent('#history'),/SO-X/)
+ assert.equal(attempts.length,2)
+ console.log('Reload: visible pending reference, failed read and read-only list recovery without payment resubmission passed')
+ await p.click('#retry:enabled');await ready()
  assert.equal(orders.size,4);assert.equal(payments.size,2);assert.equal(attempts.length,3)
  await p.evaluate(()=>{const k='padova-official27-so-pending-v1';webPending.setItem(k,'other-tab')})
  await save(0)

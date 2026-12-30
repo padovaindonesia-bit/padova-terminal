@@ -29,5 +29,51 @@ export function fixSO(html){
       if(!button||button.disabled||busy||pending)return;
       const i=Number(button.dataset.remove);
       if(lines[i]&&!lines[i].shipped){`)
+ edit('placeholder="SO-V3-004"','placeholder="Assigned when orders load"')
+ edit('<div id="history"></div>','<div id="listState" role="status">Loading saved orders…</div><div id="history"></div>')
+ edit("let retryVerified=false;",`let retryVerified=false;
+    const listState=$('listState');
+    $('heading').before($('pending'));
+    const summary=document.createElement('p');
+    $('pendingTitle').after(summary);
+    async function readPendingHistory(){
+      const original=pending;
+      if(!original||refreshing||busy)return;
+      refreshing=true;busyState();
+      listState.textContent='Loading saved orders…';
+      try{
+        const result=await rpc({action:'soSnapshot'});
+        if(original!==pending||busy)return;
+        if(!result?.ok||!Array.isArray(result.orders))throw Error(result?.message||'Unable to check saved orders.');
+        state=result;history();
+        listState.textContent=state.orders.length+' saved orders · Read only while a save is pending';
+      }catch(e){
+        if(original===pending)listState.textContent='Could not load saved orders. '+e.message;
+      }finally{refreshing=false;busyState()}
+    }`)
+ edit("$('refresh').disabled=locked||refreshing;",`$('refresh').disabled=busy||refreshing;
+      $('search').disabled=busy;
+      if(pending){
+        const o=pending.order;
+        summary.textContent=[o.soNo,o.customer,pending.payment?'Payment in request: '+money(pending.payment.amount):'No payment in this request'].join(' · ');
+        $('heading').textContent='Order entry paused';
+      }else if($('heading').textContent==='Order entry paused'){
+        $('heading').textContent=editId?'Edit order':'New Sales Order';
+      }`)
+
+ edit("if(pending)reconcilePending();else refresh();",`if(pending){
+      $('soNo').value=pending.order.soNo||'';
+      $('customer').value=pending.order.customer||'';
+      for(const node of Array.from($('heading').parentElement.children)){
+        if(!['heading','pending','statusMessage'].includes(node.id))node.style.display='none';
+      }
+      reconcilePending();readPendingHistory();
+    }else refresh();`)
+ edit("$('refresh').onclick=()=>{refresh();refreshAccounts()};","$('refresh').onclick=()=>{if(pending){readPendingHistory();reconcilePending();return}refresh();refreshAccounts()};")
+ edit("busyState();notify('Pending save discarded. Refresh before submitting again.','warn')","location.reload()")
+ edit("refreshing=true;busyState();\n      try{\n        const r=await rpc({action:'soSnapshot'});","refreshing=true;busyState();listState.textContent='Loading saved orders…';\n      try{\n        const r=await rpc({action:'soSnapshot'});")
+ edit("renderLines();history();","renderLines();history();listState.textContent='';")
+ edit("catch(e){notify('Could not load SO data: '","catch(e){listState.textContent='Unable to load orders. '+e.message+' Use Refresh List.';notify('Could not load SO data: '")
+ edit("history();if(pending)await reconcilePending()", "if(!pending||catalogReady||state.orders.length)history();if(pending)await reconcilePending()")
  return html
 }
