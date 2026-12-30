@@ -24,6 +24,11 @@
   return reply.result
  }
  window.webPending={getItem:k=>localStorage.getItem(storeKey(k)),setItem:(k,v)=>{const existing=localStorage.getItem(storeKey(k));if(existing&&existing!==v)throw Error('Pending request in another tab. Reload to review it.');localStorage.setItem(storeKey(k),v)},removeItem:k=>localStorage.removeItem(storeKey(k))}
+ window.webPending.compareAndSet=(k,prior,next)=>{
+  const key=storeKey(k)
+  if(localStorage.getItem(key)!==prior)throw Error("Another tab updated this request. Reload to review it.")
+  if(next===null)localStorage.removeItem(key);else localStorage.setItem(key,next)
+ }
  function runner(ok=()=>{},fail=()=>{}){
   return new Proxy({withSuccessHandler:f=>runner(f,fail),withFailureHandler:f=>runner(ok,f)},{get:(o,k)=>o[k]||((arg)=>post('rpc',{method:k,arg}).then(ok,fail))})
  }
