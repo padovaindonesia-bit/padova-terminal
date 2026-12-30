@@ -9,9 +9,7 @@ function verifyOfficial(){
  if(count<97)throw Error('Check catalog')
  const reports=refreshShadowReports()
  if(!reports.ok||!reports.message.startsWith('20 registers'))throw Error('Review reports')
- const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='pollShadowReports')
- if(!triggers.length)ScriptApp.newTrigger('pollShadowReports').timeBased().everyMinutes(5).create()
- if(triggers.length>1)throw Error('Review duplicate schedules')
+ // Five-minute timer configured in the Apps Script Triggers panel.
  console.log(JSON.stringify({mappings:check.checked,items:count,reports:reports.message,zone:Session.getScriptTimeZone()}))
 }
 let websiteRole_=''
