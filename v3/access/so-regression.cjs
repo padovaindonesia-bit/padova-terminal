@@ -16,7 +16,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
   }
   if(!r.request().url().startsWith('https://script.google.com/'))return r.abort()
   const {path,body}=r.request().postDataJSON(),a=body.arg||{}
-  let result={ok:true,safe:true,paired:true,detail:'One matching order. Retry the same request.',accounts:[{id:'cash',name:'Cash'}],orders:[],items:[{code:'P',name:'Pillow',unit:'pc',category:'FINISHED_GOODS'}],suggestedNo:'SO-'+(orders.size+1)}
+  let result={ok:true,safe:true,paired:true,detail:'One matching order. Retry the same request.',accounts:[{id:'cash',name:'Cash'}],orders:[{id:'example',no:'SO-X',status:'Confirmed',revision:1,customer:'Fixture',date:'2026-12-30',shipping:0,other:0,grandTotal:500,items:[{id:'a',itemCode:'P',qty:3,price:100,shipped:1,notes:'Dispatched'},{id:'b',itemCode:'P',qty:2,price:100,shipped:0,notes:'Other'}]}],items:[{code:'P',name:'Pillow',unit:'pc',category:'FINISHED_GOODS'}],suggestedNo:'SO-'+(orders.size+1)}
   if(a.action==='saveSO')orders.add(a.requestId)
   if(a.action==='receivePayment'){payments.add(a.requestId);attempts.push(a.requestId);if(fail){fail=false;return r.abort()}}
   return r.fulfill({json:{accepted:true,result}})
@@ -34,6 +34,36 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
   await p.click('#save')
  }
  const ready=()=>p.waitForSelector('#save:enabled')
+ await ready()
+ for(const width of [1280,390]){
+  await p.setViewportSize({width,height:880})
+  await p.click('#addLine')
+  await p.click('[data-remove="0"]')
+  assert.equal(await p.locator('#lines .line').count(),1,'Remove first blank line')
+  await p.click('#addLine');await p.click('#addLine')
+  const prices=p.locator('#lines [data-field=price]')
+  for(let i=0;i<3;i++)await prices.nth(i).evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))},String(100*(i+1)))
+  const total=async()=>Number((await p.textContent('#total')).replace(/\D/g,''))
+  assert.equal(await total(),600)
+  await p.click('[data-remove="1"]')
+  assert.deepEqual(await prices.evaluateAll(xs=>xs.map(x=>x.value)),['100','300'])
+  assert.equal(await total(),400)
+  await p.click('[data-remove="1"]')
+  assert.equal(await total(),100)
+  await p.click('[data-remove="0"]')
+  assert.equal(await total(),0)
+  await p.click('#addLine')
+ }
+ console.log('Desktop and mobile: blank, middle, reindexed, last line removal and totals passed')
+ await p.click('#history button')
+ assert.equal(await p.isDisabled('[data-remove="0"]'),true)
+ await p.click('[data-remove="1"]')
+ assert.equal(await p.locator('#lines .line').count(),1)
+ assert.equal(await p.inputValue('[data-field=notes]'),'Dispatched')
+ assert.equal(await p.isDisabled('[data-remove="0"]'),true)
+ assert.equal(orders.size,0)
+ await p.click('#new')
+ console.log('Edit keeps shipped line locked; no save triggered')
  await ready();await save(0);if(legacy){await p.waitForSelector('#retry:enabled')
  assert.match(await p.textContent('#statusMessage'),/another tab/)
  console.log('Original bug reproduced')
