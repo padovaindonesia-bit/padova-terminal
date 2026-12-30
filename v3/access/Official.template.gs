@@ -2238,7 +2238,7 @@ function v2InvoicePdf_(body){
     '<h2 style="font-size:14px;margin-top:25px">Riwayat Pembayaran s.d. Tanggal Invoice</h2>'+
     (payments?'<table><thead><tr><th>Tanggal</th><th>No. Bukti Pembayaran</th><th class="money">Diterima untuk SO ini</th></tr></thead><tbody>'+payments+'</tbody></table>':'<p>Belum ada pembayaran yang diterima.</p>')+
     '<table class="totals"><tr><td>Sudah dibayar</td><td class="money">'+fmt(record.paidAtIssue)+'</td></tr><tr class="grand"><td>Sisa saat invoice diterbitkan</td><td class="money">'+fmt(record.remainingAtIssue)+'</td></tr></table>'+
-    '<div class="footer small">Riwayat pembayaran dan sisa di atas merupakan posisi pada tanggal invoice diterbitkan. Pembayaran selanjutnya dibuktikan dengan Bukti Penerimaan Pembayaran tersendiri. Dokumen ini adalah prototipe pengujian, bukan faktur pajak.</div></body></html>';
+    '<div class="footer small">Riwayat pembayaran dan sisa di atas merupakan posisi pada tanggal invoice diterbitkan. Pembayaran selanjutnya dibuktikan dengan Bukti Penerimaan Pembayaran tersendiri. Dokumen ini bukan faktur pajak.</div></body></html>';
   const blob=HtmlService.createHtmlOutput(html).getAs('application/pdf').setName('PADOVA-'+record.invoiceNo+'.pdf');
   return {ok:true,fileName:blob.getName(),base64:Utilities.base64Encode(blob.getBytes())};
 }
