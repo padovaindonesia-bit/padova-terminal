@@ -1,3 +1,4 @@
+import {streamline} from "./speed.mjs"
 import {fixSO} from "./fix-so.mjs"
 import {build} from 'esbuild'
 import fs from 'node:fs'
@@ -19,6 +20,7 @@ for(const staff of [false,true]){
   .replace('<head>','<head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">')
   .replace('</head>','<style>body{overflow-wrap:anywhere}input,select,textarea,fieldset,main,section,.row>*{min-width:0}button{touch-action:manipulation}@media(max-width:640px){input,select,textarea{font-size:16px!important;max-width:100%}button{min-height:44px}.v3nav{gap:10px}.row{flex-wrap:wrap}}</style></head>')
   if(key==='sales-orders')page=fixSO(page)
+  if(!staff)page=streamline(key,page)
   if(staff)page=page.replace(/function v3AfterSave\(r\)\{[\s\S]*?<\/script>/,'function v3AfterSave(){}<\/script>')
   if(key==='staff')page=page.replace('</body>','<script src="./camera.js"></script></body>')
   if(/<iframe|script.google.com\/macros|http-equiv=.refresh|<\?|google\.script\.run|chatgpt\.site|src="\//i.test(page))throw Error(key)
