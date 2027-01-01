@@ -24,7 +24,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
  })
  const p=page
  await p.goto('http://127.0.0.1:8765/management/?ui=sales-orders')
- await p.fill('input','11112222');await p.click('button')
+ await p.click('summary');await p.fill('input','11112222');await p.click('button')
  const save=async amount=>{
   const enter=(selector,value)=>p.locator(selector).evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},value)
   await enter('#customer','Fixture')

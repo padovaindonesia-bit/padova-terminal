@@ -23,6 +23,6 @@ try{
   const out=clean(read(client))
   if(!out.includes(id)||/field test|test only|ft27|sandbox|pre-launch|chatgpt\.site/i.test(out))throw Error('Environment check failed')
   change(client,out)
-  change(entry,clean(read(entry)).replace('TERMINAL · OFFICIAL','OFFICIAL SYSTEMS').replace('./app.js',dir==='management'?'./app.js?release=official27-5':'./app.js?release=official27-3'))
+  change(entry,clean(read(entry)).replace('TERMINAL · OFFICIAL','OFFICIAL SYSTEMS').replace('./app.js',dir==='management'?'./app.js?release=official27-6':'./app.js?release=official27-3'))
  }
 }finally{for(const p of tmp)fs.rmSync(p,{force:true})}

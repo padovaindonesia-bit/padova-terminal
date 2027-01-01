@@ -33,15 +33,42 @@
   return new Proxy({withSuccessHandler:f=>runner(f,fail),withFailureHandler:f=>runner(ok,f)},{get:(o,k)=>o[k]||((arg)=>post('rpc',{method:k,arg}).then(ok,fail))})
  }
  window.padovaBridge=runner()
+ function showPhoneLink(container,code){
+  const url=new URL('./',location.href)
+  url.hash='connect='+code
+  const qr=new PadovaQR(0,0)
+  qr.addData(url.href);qr.make()
+  const size=qr.getModuleCount(),canvas=document.createElement('canvas')
+  canvas.width=canvas.height=(size+8)*7
+  canvas.style.cssText='display:block;max-width:100%;height:auto'
+  canvas.setAttribute('aria-label','Private Management invitation. Scan with your phone camera.')
+  const ctx=canvas.getContext('2d')
+  ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height)
+  ctx.fillStyle='black'
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))ctx.fillRect((x+4)*7,(y+4)*7,7,7)
+  const copy=document.createElement('button')
+  copy.textContent='Copy private link'
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(url.href);copy.textContent='Copied'}
+   catch{copy.textContent='Use your phone camera instead'}
+  }
+  container.replaceChildren('Scan with your phone camera and open in Safari or Chrome within 5 minutes. Keep this private. It grants management access.',canvas,copy)
+ }
  window.deviceSetup=async()=>{
   const root=document.getElementById('tools'),msg=document.createElement('p');root.replaceChildren()
-  for(const tablet of [true,false]){
+  let expiry
+  for(const tablet of [false,true]){
    const btn=document.createElement('button')
-   btn.textContent=tablet?'Connect or replace staff tablet':'Add personal device'
+   btn.textContent=tablet?'Connect or replace staff tablet':'Connect my phone'
    btn.onclick=async()=>{
     btn.disabled=true
-    try{const {code}=await post('invite',{staff:tablet});msg.textContent='Enter '+code+' within 5 minutes on the '+(tablet?'staff tablet. Pairing replaces the previous tablet.':'new personal device.');setTimeout(()=>msg.textContent='',300000)}
-    catch{msg.textContent='Could not issue a code. Verify the website connection.'}
+    clearTimeout(expiry);msg.textContent='Preparing invitation…'
+    try{
+     const {code}=await post('invite',{staff:tablet})
+     if(tablet)msg.textContent='Enter '+code+' within 5 minutes on the staff tablet. Pairing replaces the previous tablet.'
+     else showPhoneLink(msg,code)
+     expiry=setTimeout(()=>msg.textContent='Invitation expired. Create a new one.',300000)
+    }catch{msg.textContent='Could not create an invitation. Please try again.'}
     finally{btn.disabled=false}
    }
    root.append(btn)
@@ -54,6 +81,21 @@
    b.onclick=async()=>{if(!confirm('Revoke this browser?'))return;try{await post('revoke',{id:d.id,staff:d.role==='staff'});row.remove()}catch{msg.textContent='Could not confirm revocation.'}}
    row.append(b);root.append(row)
   }}catch{msg.textContent='Could not load connected devices.'}
+ }
+ if(!staff&&location.hash.startsWith('#connect=')){
+  const code=location.hash.slice(9)
+  history.replaceState(null,'',location.pathname+location.search)
+  if(!localStorage.getItem(device)){
+   const help=document.querySelector('#phoneHelp')
+   help.textContent='Connecting your phone…'
+   document.querySelector('details').hidden=true
+   if(!/^\d{8}$/.test(code)){help.textContent='Invalid link. Scan a new invitation on your MacBook.';return}
+   post('pair',{code}).then(result=>{
+    if(!result?.paired||!localStorage.getItem(device))throw Error()
+    location.replace(location.href)
+   }).catch(()=>{help.textContent='Could not connect. Choose Connect my phone again on your MacBook and scan the new invitation in a regular browser window.';document.querySelector('details').hidden=false})
+   return
+  }
  }
  if(localStorage.getItem(device)){
   const {pages,templates}=window.fieldViews

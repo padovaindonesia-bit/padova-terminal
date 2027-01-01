@@ -24,7 +24,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
  })
  const base='http://127.0.0.1:8765/management/'
  await p.goto(base+'?ui=sales-orders')
- await p.fill('input','11112222');await p.click('button')
+ await p.click('summary');await p.fill('input','11112222');await p.click('button')
  await p.waitForSelector('#save:enabled')
  const search=async q=>p.locator('#search').evaluate((el,v)=>{const t=performance.now();el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));return performance.now()-t},q)
  const times=[]
