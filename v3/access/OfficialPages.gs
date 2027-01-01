@@ -13,7 +13,7 @@ function verifyOfficial(){
  console.log(JSON.stringify({mappings:check.checked,items:count,reports:reports.message,zone:Session.getScriptTimeZone()}))
 }
 let websiteRole_=''
-function webPrincipal_(){return websiteRole_==='manager'?V2_OWNER_EMAIL:Session.getActiveUser().getEmail()}
+function webPrincipal_(){return websiteRole_==='public-management'?'PUBLIC MANAGEMENT':websiteRole_==='manager'?V2_OWNER_EMAIL:Session.getActiveUser().getEmail()}
 function pagesLock_(fn){
  const l=LockService.getScriptLock();l.waitLock(10000)
  try{return fn(PropertiesService.getScriptProperties())}finally{l.releaseLock()}
@@ -35,6 +35,11 @@ function pagesRequest_(e){
  const raw=e?.postData?.contents
  if(V3_FIELD!==false||!raw||raw.length>280000||Session.getEffectiveUser().getEmail()!==V2_OWNER_EMAIL)throw Error()
  const {role,path,token,body:b}=JSON.parse(raw)
+ // Anonymous Management is restricted to the business API. Device administration stays paired.
+ if(role==='manager'&&path==='management'&&token===undefined){
+  websiteRole_='public-management'
+  try{return managementRequest_(b)}finally{websiteRole_=''}
+ }
  if(!['staff','manager'].includes(role)||typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw Error()
  const staff=role==='staff',id=v2Hash_(token),now=Date.now()
  const auth=pagesLock_(p=>{
@@ -69,6 +74,10 @@ function pagesRequest_(e){
    const clean={action,staffId,requestId,itemCode,itemType,qty,supplierDoc,soNo,sjNo,evidenceUrl,items:items?.map(({itemCode,soLineId,qty})=>({itemCode,soLineId,qty})),overrideReservation:false}
    return v2StaffApi(clean)
   }
+  return managementRequest_(b)
+ }finally{websiteRole_=''}
+}
+function managementRequest_({method,arg}){
   v2AuthorizeOwner_()
   switch(method){
    case 'v3Dashboard':return v3Dashboard(arg===true)
@@ -77,7 +86,6 @@ function pagesRequest_(e){
    case 'refreshShadowReports':return refreshShadowReports()
    default:throw Error('Denied')
   }
- }finally{websiteRole_=''}
 }
 function doPost(e){
  try{return v2Json_({accepted:true,result:pagesRequest_(e)})}

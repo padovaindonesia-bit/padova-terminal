@@ -27,9 +27,14 @@ fixture=fixture.slice(0,fixture.indexOf('    // The default pilot'))+fixture.sli
  must(send({action:'itemLookup',itemCode:b.itemCode}).stockAfter===3,'stock retrieval')
  must(send({...b,itemCode:'TEST-PILLOW',requestId:'test3',supplierDoc:''}).ok,'production')
  const so={action:'saveSO',requestId:'test4',customer:'Fixture',soNo:'SO-V3-030',status:'Confirmed',orderDate:'2026-12-01',items:[{itemCode:'TEST-PILLOW',qty:2,price:100000}]}
- const manage=b=>rpc('manager','v2OwnerApi',b).result
+ const direct=(role,path,body)=>JSON.parse(doPost({postData:{contents:JSON.stringify({role,path,body})}}).text)
+ for(const path of ['invite','revoke','sessions','pair','session'])must(!direct('manager',path,{}).accepted,'admin locked')
+ must(!direct('staff','management',{method:'v2OwnerApi',arg:so}).accepted,'staff protected')
+ must(!direct('manager','management',{method:'v2StaffApi',arg:b}).accepted,'no staff methods')
+ const manage=b=>direct('manager','management',{method:'v2OwnerApi',arg:b}).result
  must(manage(so).ok&&manage(so).ok,'manager save and retry')
  must(manage({action:'soSnapshot'}).orders.length===1,'single order')
+ must(v2Sheet_(ss,'SO Changes').rows[1][9]==='PUBLIC MANAGEMENT','public audit')
  const lookup=send({action:'dispatchLookup',soNo:so.soNo})
  must(lookup.ok&&!JSON.stringify(lookup).match(/price|100000|payment/i),'no prices')
  const sj={action:'dispatchBatchConfirm',requestId:'test5',staffId:'fixture',soNo:so.soNo,sjNo:'SJ-TEST',items:[{itemCode:'TEST-PILLOW',qty:2,soLineId:lookup.items[0].soLineId}]}

@@ -6,8 +6,10 @@
  const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')
  const unavailable=staff?'Koneksi gagal. Periksa catatan sebelum mengulang.':'Connection interrupted. Check the original record before retrying.'
  async function post(path,body={}){
-  const id=path==='pair'?token():localStorage.getItem(device)
-  if(!id)throw Error('No session')
+  const direct=!staff&&path==='rpc'
+  if(direct)path='management'
+  const id=direct?undefined:path==='pair'?token():localStorage.getItem(device)
+  if(!direct&&!id)throw Error('No session')
   let reply
   const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),95000)
   try{
@@ -33,40 +35,19 @@
   return new Proxy({withSuccessHandler:f=>runner(f,fail),withFailureHandler:f=>runner(ok,f)},{get:(o,k)=>o[k]||((arg)=>post('rpc',{method:k,arg}).then(ok,fail))})
  }
  window.padovaBridge=runner()
- function showPhoneLink(container,code){
-  const url=new URL('./',location.href)
-  url.hash='connect='+code
-  const qr=new PadovaQR(0,0)
-  qr.addData(url.href);qr.make()
-  const size=qr.getModuleCount(),canvas=document.createElement('canvas')
-  canvas.width=canvas.height=(size+8)*7
-  canvas.style.cssText='display:block;max-width:100%;height:auto'
-  canvas.setAttribute('aria-label','Private Management invitation. Scan with your phone camera.')
-  const ctx=canvas.getContext('2d')
-  ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height)
-  ctx.fillStyle='black'
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(qr.isDark(y,x))ctx.fillRect((x+4)*7,(y+4)*7,7,7)
-  const copy=document.createElement('button')
-  copy.textContent='Copy private link'
-  copy.onclick=async()=>{
-   try{await navigator.clipboard.writeText(url.href);copy.textContent='Copied'}
-   catch{copy.textContent='Use your phone camera instead'}
-  }
-  container.replaceChildren('Scan with your phone camera and open in Safari or Chrome within 5 minutes. Keep this private. It grants management access.',canvas,copy)
- }
  window.deviceSetup=async()=>{
   const root=document.getElementById('tools'),msg=document.createElement('p');root.replaceChildren()
   let expiry
-  for(const tablet of [false,true]){
+  for(const tablet of [true]){
    const btn=document.createElement('button')
-   btn.textContent=tablet?'Connect or replace staff tablet':'Connect my phone'
+   btn.textContent='Connect or replace staff tablet'
    btn.onclick=async()=>{
     btn.disabled=true
     clearTimeout(expiry);msg.textContent='Preparing invitation…'
     try{
      const {code}=await post('invite',{staff:tablet})
      if(tablet)msg.textContent='Enter '+code+' within 5 minutes on the staff tablet. Pairing replaces the previous tablet.'
-     else showPhoneLink(msg,code)
+
      expiry=setTimeout(()=>msg.textContent='Invitation expired. Create a new one.',300000)
     }catch{msg.textContent='Could not create an invitation. Please try again.'}
     finally{btn.disabled=false}
@@ -82,22 +63,9 @@
    row.append(b);root.append(row)
   }}catch{msg.textContent='Could not load connected devices.'}
  }
- if(!staff&&location.hash.startsWith('#connect=')){
-  const code=location.hash.slice(9)
-  history.replaceState(null,'',location.pathname+location.search)
-  if(!localStorage.getItem(device)){
-   const help=document.querySelector('#phoneHelp')
-   help.textContent='Connecting your phone…'
-   document.querySelector('details').hidden=true
-   if(!/^\d{8}$/.test(code)){help.textContent='Invalid link. Scan a new invitation on your MacBook.';return}
-   post('pair',{code}).then(result=>{
-    if(!result?.paired||!localStorage.getItem(device))throw Error()
-    location.replace(location.href)
-   }).catch(()=>{help.textContent='Could not connect. Choose Connect my phone again on your MacBook and scan the new invitation in a regular browser window.';document.querySelector('details').hidden=false})
-   return
-  }
- }
- if(localStorage.getItem(device)){
+ if(!staff&&location.hash.startsWith('#connect='))history.replaceState(null,'',location.pathname+location.search)
+ const admin=new URLSearchParams(location.search).get('ui')==='device'
+ if((!staff&&!admin)||localStorage.getItem(device)){
   const {pages,templates}=window.fieldViews
   const key=new URLSearchParams(location.search).get('ui')
   const view=Object.hasOwn(pages,key)?key:staff?'staff':'home'
@@ -107,6 +75,9 @@
   document.close()
   addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
   return
+ }
+ if(!staff){
+  document.querySelector('main').innerHTML='<small>STAFF DEVICE ADMINISTRATION</small><h1>Owner access</h1><p id="phoneHelp"><a id="owner" target="_blank" rel="noopener noreferrer">Get owner code</a> to manage staff tablet access.</p><form><input required inputmode="numeric" maxlength="8" pattern="[0-9]{8}" aria-label="Owner code"><button>Manage devices</button><output role="status"></output></form><a href="./">Back to dashboard</a>'
  }
  const form=document.querySelector('form'),msg=form.querySelector('output'),field=form.querySelector('input'),btn=form.querySelector('button')
  if(!staff)document.querySelector('#owner').href=endpoint+'?setup=owner'

@@ -15,6 +15,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
    return r.continue()
   }
   if(!r.request().url().startsWith('https://script.google.com/'))return r.abort()
+  assert.equal(r.request().postDataJSON().token,undefined);assert.equal(r.request().postDataJSON().path,'management')
   const {path,body}=r.request().postDataJSON(),a=body.arg||{}
   let result={ok:true,safe:true,paired:true,detail:'One matching order. Retry the same request.',accounts:[{id:'cash',name:'Cash'}],orders:[{id:'example',no:'SO-X',status:'Confirmed',revision:1,customer:'Fixture',date:'2026-12-30',shipping:0,other:0,grandTotal:500,items:[{id:'a',itemCode:'P',qty:3,price:100,shipped:1,notes:'Dispatched'},{id:'b',itemCode:'P',qty:2,price:100,shipped:0,notes:'Other'}]}],items:[{code:'P',name:'Pillow',unit:'pc',category:'FINISHED_GOODS'}],suggestedNo:'SO-'+(orders.size+1)}
   if(failList&&a.action==='soSnapshot'){failList=false;result={ok:false,message:'Interrupted read'}}
@@ -24,7 +25,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
  })
  const p=page
  await p.goto('http://127.0.0.1:8765/management/?ui=sales-orders')
- await p.click('summary');await p.fill('input','11112222');await p.click('button')
+
  const save=async amount=>{
   const enter=(selector,value)=>p.locator(selector).evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))},value)
   await enter('#customer','Fixture')
