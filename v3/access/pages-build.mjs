@@ -26,11 +26,25 @@ for(const staff of [false,true]){
   if(!staff)page=streamline(key,page)
   if(!staff)page=receivingUI(key,page)
   if(staff)page=page.replace(/function v3AfterSave\(r\)\{[\s\S]*?<\/script>/,'function v3AfterSave(){}<\/script>')
+  if(staff)page=page.replace(/<div class="v3nav">.*?<\/div>/,'<div class="v3nav"><a style="background:#a82d30;color:white;border-radius:10px;padding:14px 22px;font-size:18px" href="./" target="_self">← Menu utama</a><strong>PADOVA</strong></div>')
+  if(key==='staff')page=page.replace("    for(const id of ['staffId','itemCode','qty','supplierDoc','activity','stockChoice'])$(id).value='';",`    for(const id of ['staffId','itemCode','qty','supplierDoc','activity','stockChoice'])$(id).value='';
+    if(preferred){$('activity').value=preferred;$('activity').onchange()}`).replace("  if(pending)status('Ada transaksi",`  const mode=new URLSearchParams(location.search).get('ui')
+  const preferred={materials:'RAW_MATERIAL',production:'FINISHED_GOODS'}[mode]
+  if(preferred&&!pending){
+   document.querySelector('h1').textContent=mode==='production'?'Produksi':'Stok Bahan'
+   $('activity').value=preferred
+   $('activity').onchange()
+  }
+  if(pending)status('Ada transaksi`)
   if(key==='staff')page=page.replace('</body>','<script src="./camera.js"></script></body>')
   if(/<iframe|script.google.com\/macros|http-equiv=.refresh|<\?|google\.script\.run|chatgpt\.site|src="\//i.test(page))throw Error(key)
   if(!templates[name])templates[name]=page
   else if(templates[name]!==page)pages[key]=name+'-'+key,templates[pages[key]]=page
   bundle.templates[name]=bundle.templates[name].replaceAll("<?= section ?>","@@VIEW@@")
+ }
+ if(staff)for(const key of ['home','attendance']){
+  pages[key]=key
+  templates[key]=fs.readFileSync('staff-'+key+'.html','utf8')
  }
  const title=staff?'Terminal Staf':'Management Terminal'
  const hint=staff?'Buka Device management di terminal pemilik. Pilih Add staff device.':'<a id="owner" target="_blank" rel="noopener noreferrer">Get my one-time code ↗</a> using the PADOVA Google account. Enter it here within 5 minutes. This browser will be remembered for 90 days.'
@@ -42,3 +56,5 @@ await build({entryPoints:['camera.js'],bundle:true,minify:true,legalComments:'in
 fs.copyFileSync('node_modules/jsqr/LICENSE','staff/jsqr-LICENSE.txt')
 
 await build({entryPoints:['pair-scanner.js'],bundle:true,minify:true,legalComments:'inline',outfile:'staff/pair-scanner.js'})
+
+await build({entryPoints:['attendance-camera.js'],bundle:true,minify:true,legalComments:'inline',outfile:'staff/attendance-camera.js'})

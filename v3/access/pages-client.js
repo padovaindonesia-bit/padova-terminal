@@ -107,13 +107,24 @@
  if((!staff&&!admin)||localStorage.getItem(device)){
   const {pages,templates}=window.fieldViews
   const key=new URLSearchParams(location.search).get('ui')
-  const view=Object.hasOwn(pages,key)?key:staff?'staff':'home'
+  const view=staff&&['materials','production'].includes(key)?'staff':Object.hasOwn(pages,key)?key:'home'
+  if(staff&&view==='attendance'){
+   document.querySelector('main').innerHTML='<h1>Absensi</h1><p>Memeriksa perangkat…</p><a href="./">← Menu utama</a>'
+   post('session').then(result=>{
+    if(!result?.ok)throw Error()
+    openView()
+   }).catch(()=>document.querySelector('main p').textContent='Periksa koneksi lalu coba lagi.')
+   return
+  }
+  openView()
+  return
+  function openView(){
   const page=templates[pages[view]].replaceAll('@@VIEW@@',view)
   document.open()
   document.write(page)
   document.close()
   addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-  return
+  }
  }
  if(!staff){
   document.querySelector('main').innerHTML='<small>STAFF DEVICE ADMINISTRATION</small><h1>Owner access</h1><p id="phoneHelp"><a id="owner" target="_blank" rel="noopener noreferrer">Get owner code</a> to manage staff tablet access.</p><form><input required inputmode="numeric" maxlength="8" pattern="[0-9]{8}" aria-label="Owner code"><button>Manage devices</button><output role="status"></output></form><a href="./">Back to dashboard</a>'

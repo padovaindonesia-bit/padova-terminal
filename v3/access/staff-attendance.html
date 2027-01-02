@@ -1,0 +1,139 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Absensi · PADOVA</title>
+<link rel="stylesheet" href="../style.css">
+<style>.back{display:block;background:white;border:2px solid #ac3031;border-radius:14px;color:#982423;font-size:18px;font-weight:bold;padding:14px 20px;cursor:pointer;margin:0 auto 14px}.page{padding:14px}.cameraBox{max-height:50vh}</style></head><body>
+<div id="attendance" class="page">
+
+
+<div class="container">
+
+
+<button class="back" onclick="goHome()">
+
+
+← Menu utama
+</button>
+
+
+<h1>ABSENSI</h1>
+
+
+<p id="attendanceInstruction" class="instruction">
+
+
+Scan kartu karyawan kamu untuk memulai absensi.
+
+
+</p>
+
+
+<p id="attendanceHint" class="hint">
+
+
+📸 Setelah scan, tetap diam beberapa detik agar kamera mengambil foto.
+
+
+</p>
+
+
+<div id="cameraBox" class="cameraBox">
+
+
+<video id="cameraPreview" class="cameraPreview" autoplay muted playsinline></video>
+
+
+<div id="countdownOverlay" class="countdownOverlay" hidden>3...</div>
+
+
+<div id="cameraFallback" class="cameraFallback">
+
+
+📷
+
+
+</div>
+
+
+<canvas id="selfieCanvas" hidden></canvas>
+
+
+</div>
+
+
+<p id="cameraStatus" class="cameraStatus">
+
+
+Kamera belum aktif.
+
+
+</p>
+
+
+<div id="workflowPanel" class="workflowPanel" hidden>
+
+
+<div id="workflowName" class="workflowName"></div>
+
+
+<div id="workflowTitle" class="workflowTitle"></div>
+
+
+<p id="workflowText" class="workflowText"></p>
+
+
+<div id="attendanceConfirmActions" hidden>
+
+
+<button type="button" class="primaryButton" onclick="confirmEarlyCheckout()">Ya</button>
+
+
+<button type="button" class="secondaryButton" onclick="cancelEarlyCheckout()">Batalkan</button>
+
+
+</div>
+
+
+</div>
+
+
+<div id="qrResult" class="qrResult" hidden>
+
+
+<div class="qrLabel">QR terbaca</div>
+
+
+<div id="qrEmployeeId" class="qrEmployeeId">-</div>
+
+
+<div class="attendanceActionBlock">
+
+
+<div class="qrLabel">Status absensi</div>
+
+
+<div id="attendanceAction" class="attendanceAction">-</div>
+
+
+<div id="attendanceNote" class="attendanceNote">-</div>
+
+
+</div>
+
+
+</div>
+
+
+</div>
+
+
+</div>
+<script src="../config.js"></script><script src="../storage.js"></script><script src="../api.js"></script><script src="../camera.js"></script><script src="../attendance.js"></script>
+<script src="./attendance-camera.js"></script>
+<script>
+function showPage(id){document.getElementById(id).classList.add('active')}
+function closeScan(){attendanceIsOpen=false;workflowRunId++;clearAutoReturnTimer();stopCamera()}
+function goHome(){closeScan();location.replace('./')}
+addEventListener('pagehide',closeScan)
+addEventListener('pageshow',e=>{if(e.persisted)location.replace('./')})
+if(typeof showAttendance==='function'&&typeof STAFF_MEMBERS!=='undefined'&&typeof callGoogleSheets==='function')showAttendance()
+else {showPage('attendance');document.getElementById('cameraStatus').textContent='Absensi gagal dimuat. Kembali ke menu lalu coba lagi.'}
+</script></body></html>
