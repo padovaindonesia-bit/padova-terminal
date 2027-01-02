@@ -27,6 +27,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
  await p.waitForSelector('#heading:has-text("Edit CBB")',{state:"attached"})
  const select=mode=>p.selectOption('[data-k=receive]',mode)
  await select('full')
+ assert.equal(await p.isVisible("[data-review]"),false)
  assert.match(await p.textContent('[data-preview]'),/\+10 ball/)
  await select('opening')
  assert.match(await p.textContent('[data-preview]'),/\+0 ball/)

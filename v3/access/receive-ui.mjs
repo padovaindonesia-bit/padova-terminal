@@ -1,6 +1,6 @@
 export function receivingUI(key,page){
  if(key!=='owner')return page.replace("+'</article>'",`+(view==='Receipt Matching'&&Number(r[5])>0&&r[12]?'<a style="display:inline-block;background:#a72c30;color:white;border-radius:8px;padding:12px 18px;margin-top:12px" href="./?ui=owner&receive='+encodeURIComponent(r[12])+'">Match Receipt</a>':'')+'</article>'`)
- return page.replace('</head>',`<style>.receive{background:#faf6f1;border-radius:10px;padding:14px;margin:12px 0}.receive small{display:block;line-height:1.5;margin:8px 0}.receive select{font-size:16px;width:100%}fieldset{min-width:0}.receive b{color:#166247}.receive input[type=checkbox]{width:auto}</style></head>`)
+ return page.replace('</head>',`<style>.receive [hidden]{display:none!important}.receive{background:#faf6f1;border-radius:10px;padding:14px;margin:12px 0}.receive small{display:block;line-height:1.5;margin:8px 0}.receive select{font-size:16px;width:100%}fieldset{min-width:0}.receive input[type=checkbox]{width:auto}</style></head>`)
  .replace('function render(){',`
  const targetLine=new URLSearchParams(location.search).get('receive')
  function controls(l){
