@@ -39,9 +39,17 @@ window.officialViews={"pages":{"staff":"Staff","dispatch":"Dispatch"},"templates
  window.deviceSetup=async()=>{
   const root=document.getElementById('tools'),msg=document.createElement('p');root.replaceChildren()
   let expiry
+  const count=document.createElement('p')
+  root.append(count)
+  let sessions
+  try{sessions=await post('sessions')}catch{count.textContent='Could not load devices. Click Refresh.';return}
+  const used=sessions.filter(d=>d.role==='staff').length
+  count.textContent=used+' of 5 staff devices connected.'+(used>=5?' Revoke a device before adding another.':'')
+
   for(const tablet of [true]){
    const btn=document.createElement('button')
-   btn.textContent='Connect or replace staff tablet'
+   btn.textContent='Add staff device'
+   btn.disabled=used>=5
    btn.onclick=async()=>{
     btn.disabled=true
     clearTimeout(expiry);msg.textContent='Preparing invitation…'
@@ -64,7 +72,7 @@ window.officialViews={"pages":{"staff":"Staff","dispatch":"Dispatch"},"templates
       for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))ctx.fillRect((x+4)*8,(y+4)*8,8,8)
       msg.append(canvas)
      }catch{msg.append('QR unavailable. Use the digits above. ')}
-     msg.append('Verification lasts 180 days. Connecting replaces the previous tablet.')
+     msg.append('Verification lasts 180 days. Other devices stay connected. Click Refresh after pairing to name this device.')
      expiry=setTimeout(()=>msg.textContent='Invitation expired. Create a new one.',300000)
     }catch{msg.textContent='Could not create an invitation. Please try again.'}
     finally{btn.disabled=false}
@@ -72,12 +80,26 @@ window.officialViews={"pages":{"staff":"Staff","dispatch":"Dispatch"},"templates
    root.append(btn)
   }
   root.append(msg)
-  try{for(const d of await post('sessions')){
+  try{for(const d of sessions){
    const row=document.createElement('p'),b=document.createElement('button')
-   row.textContent=(d.role==='staff'?'Staff tablet':'Management')+' · '+new Date(d.created).toLocaleString()+' '
+   const name=d.role==='staff'?(d.name||'Staff device '+d.id.slice(0,6)):'Management'
+   row.textContent=name+' · '+new Date(d.created).toLocaleString()+' '
    if(d.role==='staff')row.textContent+='· Verify again '+new Date(d.until).toLocaleDateString('en-GB',{timeZone:'Asia/Jakarta',dateStyle:'medium'})+' '
+   if(d.role==='staff'){
+    const rename=document.createElement('button')
+    rename.textContent='Rename'
+    rename.onclick=async()=>{
+     const next=prompt('Device name (up to 40 characters)',name)?.trim()
+     if(!next||next===name)return
+     if(next.length>40){alert('Use up to 40 characters.');return}
+     rename.disabled=true
+     try{await post('rename',{id:d.id,name:next});await window.deviceSetup()}
+     catch{rename.disabled=false;alert('Could not rename device. Refresh and try again.')}
+    }
+    row.append(rename,' ')
+   }
    b.textContent=d.me?'This browser':'Revoke';b.disabled=d.me
-   b.onclick=async()=>{if(!confirm('Revoke this browser?'))return;try{await post('revoke',{id:d.id,staff:d.role==='staff'});row.remove()}catch{msg.textContent='Could not confirm revocation.'}}
+   b.onclick=async()=>{if(!confirm('Revoke access for '+name+'?'))return;try{await post('revoke',{id:d.id,staff:d.role==='staff'});await window.deviceSetup()}catch{msg.textContent='Could not confirm revocation.'}}
    row.append(b);root.append(row)
   }}catch{msg.textContent='Could not load connected devices.'}
  }
