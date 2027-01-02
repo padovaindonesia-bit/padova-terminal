@@ -1,3 +1,4 @@
+import {receiving} from "./receive-api.mjs"
 import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
@@ -17,5 +18,5 @@ const code=src.split('function v3Template_(')[0]
  + '\n'+fs.readFileSync('OfficialPages.gs','utf8')
 for(const name of ['doPost','doGet','v2StaffApi','v2OwnerApi'])assert.equal(code.split('function '+name+'(').length,2)
 assert(!code.includes('HtmlService.createTemplate'))
-new vm.Script(code)
-fs.writeFileSync('production-Code.gs',code)
+new vm.Script(receiving(code))
+fs.writeFileSync('production-Code.gs',receiving(code))

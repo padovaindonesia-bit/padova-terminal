@@ -1,3 +1,4 @@
+import {receivingUI} from "./receive-ui.mjs"
 import {dispatchPicker} from "./dispatch-picker.mjs"
 import {streamline} from "./speed.mjs"
 import {fixSO} from "./fix-so.mjs"
@@ -23,6 +24,7 @@ for(const staff of [false,true]){
   if(key==='sales-orders')page=fixSO(page)
   if(key==='dispatch-owner'&&!staff)page=dispatchPicker(page)
   if(!staff)page=streamline(key,page)
+  if(!staff)page=receivingUI(key,page)
   if(staff)page=page.replace(/function v3AfterSave\(r\)\{[\s\S]*?<\/script>/,'function v3AfterSave(){}<\/script>')
   if(key==='staff')page=page.replace('</body>','<script src="./camera.js"></script></body>')
   if(/<iframe|script.google.com\/macros|http-equiv=.refresh|<\?|google\.script\.run|chatgpt\.site|src="\//i.test(page))throw Error(key)
