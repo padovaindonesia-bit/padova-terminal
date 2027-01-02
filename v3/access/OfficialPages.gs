@@ -51,13 +51,21 @@ function pagesRequest_(e){
    if(typeof b.code!=='string'||!/^\d{8}$/.test(b.code)||v2Hash_(role+b.code)!==i.hash){
     i.tries--;p.setProperty(k,JSON.stringify(i));throw Error()
    }
+   if(devices.some(d=>d.id===id)||staff&&devices.filter(d=>d.role==='staff').length>=5)throw Error()
+   save([...devices,{id,role,created:now,until:now+86400000*(staff?180:90)}])
    p.deleteProperty(k)
-   save([...devices.filter(d=>d.id!==id&&(!staff||d.role!=='staff')),{id,role,created:now,until:now+86400000*(staff?180:90)}])
    return {paired:true}
   }
   if(!devices.some(d=>d.id===id&&d.role===role))return {expired:true}
   if(path==='session')return {ok:true}
   if(path==='logout'){save(devices.filter(d=>d.id!==id));return {ok:true}}
+  if(!staff&&path==='rename'){
+   const d=devices.find(d=>d.role==='staff'&&d.id===b.id)
+   if(!d||typeof b.name!=='string'||!b.name.trim()||b.name.length>40)throw Error()
+   d.name=b.name.trim()
+   save(devices)
+   return {ok:true}
+  }
   if(!staff&&path==='sessions')return devices.map(d=>({...d,me:d.id===id}))
   if(!staff&&path==='revoke'&&b.id!==id){save(devices.filter(d=>d.id!==b.id));return {ok:true}}
   return null

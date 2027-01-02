@@ -20,6 +20,19 @@ fixture=fixture.slice(0,fixture.indexOf('    // The default pilot'))+fixture.sli
  const tablet=call('manager','sessions',{}).result.find(d=>d.role==='staff')
  must(tablet.until-tablet.created===180*86400000,'180 days for staff')
  must(call('manager','session',{},'b'.repeat(64)).result.expired,'wrong device')
+ const tokens=['c','d','e','f'].map(k=>k.repeat(64))
+ for(const t of tokens)must(call('staff','pair',pagesInvite_('staff'),t).result.paired,'add staff')
+ const sixth='1'.repeat(64),pending=pagesInvite_('staff')
+ must(!call('staff','pair',pending,sixth).accepted,'sixth rejected')
+ const list=()=>call('manager','sessions',{}).result.filter(d=>d.role==='staff')
+ must(list().length===5&&list()[0].until===tablet.until,'preserve original')
+ const target=list()[2].id
+ must(!call('staff','rename',{id:target,name:'No'}).accepted,'manager only')
+ must(call('manager','rename',{id:target,name:'Packing'}).result.ok&&list()[2].name==='Packing','name')
+ must(call('manager','revoke',{id:target}).result.ok&&list().length===4,'remove only one')
+ must(call('staff','session',{},tokens[1]).result.expired,'revoked')
+ must(call('staff','pair',pending,sixth).result.paired,'reuse slot')
+ for(const t of [tokens[0],tokens[2],tokens[3],sixth])must(call('staff','session',{},t).result.ok,'other sessions')
  function rpc(role,method,arg){return call(role,'rpc',{method,arg})}
  const send=b=>rpc('staff','v2StaffApi',b).result
  const b={action:'stockIn',requestId:'test1',staffId:'fixture',itemCode:'TEST-DACRON',qty:4,supplierDoc:'TEST-REF'}

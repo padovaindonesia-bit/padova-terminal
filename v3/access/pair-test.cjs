@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{let path='.'+req.url.split('?')[0];if
  }
  await manager.addInitScript(()=>localStorage.setItem('padova:official27:manager:device','a'.repeat(64)))
  await manager.goto(base+'?ui=device')
- await manager.getByText('Connect or replace staff tablet',{exact:true}).click()
+ await manager.getByText('Add staff device',{exact:true}).click()
  const url=await manager.locator('#tools canvas').evaluate(c=>c.toDataURL())
  await phone.goto(base.replace('management','staff'))
  const click=name=>phone.getByRole('button',{name,exact:true}).click()
