@@ -17,6 +17,8 @@ fixture=fixture.slice(0,fixture.indexOf('    // The default pilot'))+fixture.sli
   must(call(role,'pair',invite).result.paired,'pair')
   must(!call(role,'pair',invite).accepted,'replay')
  }
+ const tablet=call('manager','sessions',{}).result.find(d=>d.role==='staff')
+ must(tablet.until-tablet.created===180*86400000,'180 days for staff')
  must(call('manager','session',{},'b'.repeat(64)).result.expired,'wrong device')
  function rpc(role,method,arg){return call(role,'rpc',{method,arg})}
  const send=b=>rpc('staff','v2StaffApi',b).result

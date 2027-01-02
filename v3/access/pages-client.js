@@ -46,8 +46,24 @@
     clearTimeout(expiry);msg.textContent='Preparing invitation…'
     try{
      const {code}=await post('invite',{staff:tablet})
-     if(tablet)msg.textContent='Enter '+code+' within 5 minutes on the staff tablet. Pairing replaces the previous tablet.'
-
+     msg.textContent='Scan with Pindai QR in Staff Terminal or enter these 8 digits within 5 minutes.'
+     const digits=document.createElement('strong')
+     digits.style.cssText='display:block;font-size:30px;letter-spacing:4px'
+     digits.textContent=code
+     msg.append(digits)
+     try{
+      const qr=new PadovaQR(0,0)
+      qr.addData('PADOVA-STAFF:'+code);qr.make()
+      const n=qr.getModuleCount(),canvas=document.createElement('canvas')
+      canvas.width=canvas.height=(n+8)*8
+      canvas.style.cssText='display:block;max-width:100%;height:auto'
+      const ctx=canvas.getContext('2d')
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+      ctx.fillStyle='#000'
+      for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))ctx.fillRect((x+4)*8,(y+4)*8,8,8)
+      msg.append(canvas)
+     }catch{msg.append('QR unavailable. Use the digits above. ')}
+     msg.append('Verification lasts 180 days. Connecting replaces the previous tablet.')
      expiry=setTimeout(()=>msg.textContent='Invitation expired. Create a new one.',300000)
     }catch{msg.textContent='Could not create an invitation. Please try again.'}
     finally{btn.disabled=false}
@@ -58,6 +74,7 @@
   try{for(const d of await post('sessions')){
    const row=document.createElement('p'),b=document.createElement('button')
    row.textContent=(d.role==='staff'?'Staff tablet':'Management')+' · '+new Date(d.created).toLocaleString()+' '
+   if(d.role==='staff')row.textContent+='· Verify again '+new Date(d.until).toLocaleDateString('en-GB',{timeZone:'Asia/Jakarta',dateStyle:'medium'})+' '
    b.textContent=d.me?'This browser':'Revoke';b.disabled=d.me
    b.onclick=async()=>{if(!confirm('Revoke this browser?'))return;try{await post('revoke',{id:d.id,staff:d.role==='staff'});row.remove()}catch{msg.textContent='Could not confirm revocation.'}}
    row.append(b);root.append(row)
@@ -81,8 +98,35 @@
  }
  const form=document.querySelector('form'),msg=form.querySelector('output'),field=form.querySelector('input'),btn=form.querySelector('button')
  if(!staff)document.querySelector('#owner').href=endpoint+'?setup=owner'
+ if(staff){
+  document.querySelector('main').style.cssText='margin:12px auto;padding:16px'
+  document.querySelector('#help').textContent='Pindai QR atau masukkan 8 angka dari Device management. Verifikasi berlaku 180 hari.'
+  field.style.cssText='margin:12px 0;text-align:center;font-size:21px'
+  field.oninput=()=>{field.value=field.value.replace(/[^0-9]/g,'').slice(0,8);msg.textContent=''}
+  const pad=document.createElement('div')
+  pad.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:6px'
+  for(const key of [...'123456789','Hapus','0','⌫']){
+   const k=document.createElement('button')
+   k.type='button';k.textContent=key
+   k.style.cssText='margin:0;padding:8px;min-height:48px;background:#faf7f4;color:#84272a;font-size:20px;touch-action:manipulation'
+   if(key==='⌫')k.setAttribute('aria-label','Hapus satu angka')
+   k.onclick=()=>{
+    if(btn.disabled)return
+    field.value=key==='Hapus'?'':key==='⌫'?field.value.slice(0,-1):(field.value+key).slice(0,8)
+    field.dispatchEvent(new Event('input'))
+    if(field.value.length===8)btn.scrollIntoView({block:'nearest'})
+   }
+   pad.append(k)
+  }
+  field.after(pad)
+  const scanner=document.createElement('script')
+  scanner.src='./pair-scanner.js?v=1'
+  scanner.onload=()=>window.installPairScanner(form,field,btn,msg)
+  scanner.onerror=()=>msg.textContent='Pemindai gagal dimuat. Gunakan tombol angka.'
+  document.head.append(scanner)
+ }
  form.onsubmit=async e=>{
-  e.preventDefault();btn.disabled=true;msg.textContent=staff?'Menghubungkan…':'Connecting…'
+  e.preventDefault();if(btn.disabled)return;btn.disabled=true;msg.textContent=staff?'Menghubungkan…':'Connecting…'
   try{await post('pair',{code:field.value.trim()});location.reload()}
   catch(err){msg.textContent=err.message;btn.disabled=false;field.value=''}
  }
